@@ -7,10 +7,10 @@ unit font_tool;
 interface
 
 uses
-  Classes, SysUtils, raylib;
+   {$IFDEF WINDOWS}Windows,{$ENDIF}  Classes, SysUtils, raylib;
 
 procedure LoadFontWithPreset(var font: TFont; const fontPath: PChar; fontSize, preset: Integer);
-function EnumRes(ModuleHandle: TFPResourceHMODULE; ResourceType, ResourceName: PAnsiChar; lParam: PtrInt): LongBool; stdcall;
+//function EnumRes(ModuleHandle: TFPResourceHMODULE; ResourceType, ResourceName: PAnsiChar; lParam: PtrInt): LongBool; stdcall;
 implementation
 
 const
@@ -46,7 +46,7 @@ begin
   except
     on E: Exception do
     begin
-      WriteLn('RES ERROR: ', E.ClassName, ': ', E.Message);
+    //  WriteLn('RES ERROR: ', E.ClassName, ': ', E.Message);
       ResStream := nil;
     end;
   end;
@@ -55,7 +55,7 @@ begin
   try
     FontData := ResStream.Memory;
     DataSize := ResStream.Size;
-    WriteLn('RES OK: ', RES_NAME, ', size=', DataSize, ', ext=', FileExt);
+   // WriteLn('RES OK: ', RES_NAME, ', size=', DataSize, ', ext=', FileExt);
 
     totalCodepoints := 0;
     i := 0;
@@ -91,7 +91,7 @@ begin
 
     if font.texture.id = 0 then
     begin
-      WriteLn('WARNING: LoadFontFromMemory failed, using default font.');
+     // WriteLn('WARNING: LoadFontFromMemory failed, using default font.');
       font := GetFontDefault();
     end;
     Exit;
@@ -100,7 +100,7 @@ begin
   end;
 
   // --- Fallback: загрузка с диска ---
-  WriteLn('RES NOT FOUND, fallback to disk: ', string(fontPath));
+ /// WriteLn('RES NOT FOUND, fallback to disk: ', string(fontPath));
   font := LoadFont(fontPath);
   if font.texture.id = 0 then
     font := GetFontDefault();

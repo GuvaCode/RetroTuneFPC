@@ -143,7 +143,7 @@ begin
   FontSize := 18;
   LineHeight := 20;
 
-  EnumResourceNames(HInstance, 'RCDATA', @EnumRes, 0);
+ // EnumResourceNames(HInstance, 'RCDATA', @EnumRes, 0);
   LoadFontWithPreset(DefaultFont, 'CHAKRAPETCH-REGULAR', FontSize, 3);
 
   CurrentDir := GetCurrentDir;
