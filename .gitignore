@@ -1,0 +1,44 @@
+temp/
+temp/*.o
+temp/*.ppu
+temp/*.a
+temp/*.compiled
+temp/delphi_reg_src/Win32
+tool/
+binary/*
+!binary/resources/
+
+!libs/x86_64-linux/
+!libs/x86_64-windows/
+!libs/x86_32-windows/
+!libs/x86_32-linux/
+
+
+# other git repo
+build_log/
+# macos
+.DS_Store
+#*.dylib
+
+# other git repo
+binary/rtunebrowser
+binary/rtunebrowser.exe
+!binary/sf2
+# laz
+backup/
+
+
+#examples/
+lib/
+templates/standard_game/
+*.lps
+
+# GNU+Linux
+# *.so
+*~
+*.exe
+*.dcu
+*/__recovery/*
+*.local
+*.rsm
+!registeringDelphi.exe

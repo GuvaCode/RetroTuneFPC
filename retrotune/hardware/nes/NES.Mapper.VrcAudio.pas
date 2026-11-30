@@ -1,0 +1,398 @@
+﻿unit NES.Mapper.VrcAudio;
+{$mode Delphi}{$H+}
+interface
+
+uses
+  NES.Audio.Vrc7, NES.Consts, NES.State, NES.Types, NES.Mapper, NES.Mapper.Vrc;
+
+type
+  TMapperVrcAudio = class(TMapperVrc)
+  protected
+    FMode: Integer;
+    FChrRegs: array[0..7] of Byte;
+    FNameBanks: array[0..3] of Integer;
+    FNameRam: array[0..$7FF] of Byte;
+    FAudioRegs: array[0..2, 0..2] of Byte;
+    FTimers, FSteps, FOutputs: array[0..2] of Integer;
+    FAccumulator, FAudioControl: Integer;
+    FFmAddress: Byte;
+    FFmClock, FFmCpuHz: Integer;
+    FFm: TVrc7Fm;
+    FFmOutput: SmallInt;
+    procedure UpdatePpu;
+    procedure WriteIrq(Reg: Integer; Value: Byte);
+    procedure ClockPulseAudio;
+    procedure ClockFm;
+  public
+    constructor Create(Board: Integer; const Prg, Chr: TByteArray; HasChrRam: Boolean; MirrorMode: TMirrorMode; Submapper: Integer = 0);
+    procedure Reset; override;
+    procedure SetRegion(Region: TNesRegion); override;
+    procedure SerializeState(State: TNesStateArchive); override;
+    function CpuWrite(Address: UInt16; Value: UInt8): Boolean; override;
+    function PpuRead(Address: UInt16; out Value: UInt8): Boolean; override;
+    function PpuWrite(Address: UInt16; Value: UInt8): Boolean; override;
+    procedure ClockCpu; override;
+    function ExpansionAudio: Double; override;
+  end;
+
+implementation
+
+constructor TMapperVrcAudio.Create(Board: Integer; const Prg, Chr: TByteArray; HasChrRam: Boolean; MirrorMode: TMirrorMode; Submapper: Integer);
+begin
+  inherited Create(Board, Prg, Chr, HasChrRam, MirrorMode, Submapper);
+  FFmCpuHz := NES_CPU_HZ;
+  Reset
+end;
+
+procedure TMapperVrcAudio.Reset;
+var i: integer;
+begin
+  inherited;
+  FMode := 0;
+  FAudioControl := 0;
+  FAccumulator := 0;
+  FFmAddress := 0;
+  FFmClock := 0;
+  FFmOutput := 0;
+  FillChar(FChrRegs, SizeOf(FChrRegs), 0);
+  FillChar(FAudioRegs, SizeOf(FAudioRegs), 0);
+  FillChar(FOutputs, SizeOf(FOutputs), 0);
+  FillChar(FSteps, SizeOf(FSteps), 0);
+  FFm.Reset;
+  for  i := 0 to 2 do
+    FTimers[i] := 1;
+  if FBoard = MAPPER_VRC7 then
+  begin
+    Mirror(0);
+    FRamEnabled := False;
+    for  i := 0 to 7 do
+      Chr1(i, 0)
+  end
+  else
+    UpdatePpu;
+end;
+
+procedure TMapperVrcAudio.SerializeState(State: TNesStateArchive);
+var LegacyInt: Integer;// := 0;
+var LegacyRegs: array[0..$3F] of Byte;
+var LegacySlots: array[0..11] of Double;
+var LegacyStages: array[0..11] of Integer;
+var LegacyOutput: Double;// := 0;
+begin
+  if (FBoard = MAPPER_VRC7) and (State.Version < 19) then
+    raise ENesException.Create('VRC7 snapshots require version 19 or later');
+  inherited;
+  State.Field(FMode, SizeOf(FMode));
+  State.Field(FChrRegs, SizeOf(FChrRegs));
+  State.Field(FNameBanks, SizeOf(FNameBanks));
+  State.Field(FNameRam, SizeOf(FNameRam));
+  State.Field(FAudioRegs, SizeOf(FAudioRegs));
+  State.Field(FTimers, SizeOf(FTimers));
+  State.Field(FSteps, SizeOf(FSteps));
+  State.Field(FOutputs, SizeOf(FOutputs));
+  State.Field(FAccumulator, SizeOf(FAccumulator));
+  State.Field(FAudioControl, SizeOf(FAudioControl));
+  if State.Version < 19 then
+  begin
+    // Preserve the old VRC6 snapshot layout. An approximate FM state cannot
+    // reconstruct the new VRC7 envelope/phase state without losing continuity.
+    LegacyInt := 0;
+
+    LegacyOutput := 0;
+    FillChar(LegacyRegs, SizeOf(LegacyRegs), 0);
+    FillChar(LegacySlots, SizeOf(LegacySlots), 0);
+    FillChar(LegacyStages, SizeOf(LegacyStages), 0);
+    State.Field(LegacyInt, SizeOf(LegacyInt));
+    State.Field(LegacyInt, SizeOf(LegacyInt));
+    State.Field(LegacyRegs, SizeOf(LegacyRegs));
+    State.Field(LegacySlots, SizeOf(LegacySlots));
+    State.Field(LegacySlots, SizeOf(LegacySlots));
+    State.Field(LegacyStages, SizeOf(LegacyStages));
+    State.Field(LegacySlots, SizeOf(LegacySlots));
+    State.Field(LegacyOutput, SizeOf(LegacyOutput));
+  end
+  else if FBoard = MAPPER_VRC7 then
+  begin
+    State.Field(FFmAddress, SizeOf(FFmAddress));
+    State.Field(FFmClock, SizeOf(FFmClock));
+    State.Field(FFmCpuHz, SizeOf(FFmCpuHz));
+    State.Field(FFmOutput, SizeOf(FFmOutput));
+    FFm.SerializeState(State);
+  end;
+end;
+
+procedure TMapperVrcAudio.UpdatePpu;
+var Mask, Extra, i: Integer;
+begin
+   Mask := $FF;
+   Extra := 0;
+  if (FMode and $20) <> 0 then
+  begin
+    Mask := $FE;
+    Extra := 1
+  end;
+  for  i := 0 to 7 do
+    case FMode and 3 of
+      0:
+        Chr1(i, FChrRegs[i]);
+      1:
+        Chr1(i, (FChrRegs[i shr 1] and Mask) or ((i and 1) * Extra));
+      2, 3:
+        if i < 4 then
+          Chr1(i, FChrRegs[i])
+        else
+          Chr1(i, (FChrRegs[4 + ((i - 4) shr 1)] and Mask) or ((i and 1) * Extra));
+    end;
+  for  i := 0 to 3 do
+    case FMode and $2F of
+      $20, $27:
+        FNameBanks[i] := (FChrRegs[6 + (i shr 1)] and $FE) or (i and 1);
+      $23, $24:
+        FNameBanks[i] := (FChrRegs[6 + (i and 1)] and $FE) or (i shr 1);
+      $28, $2F:
+        FNameBanks[i] := FChrRegs[6] and $FE;
+      $2B, $2C:
+        FNameBanks[i] := (FChrRegs[6] and $FE) or 1;
+    else
+      case FMode and 7 of
+        0, 6, 7:
+          FNameBanks[i] := FChrRegs[6 + (i shr 1)];
+        1, 5:
+          FNameBanks[i] := FChrRegs[4 + i];
+        2, 3, 4:
+          FNameBanks[i] := FChrRegs[6 + (i and 1)];
+      end;
+    end;
+  FRamEnabled := (FMode and $80) <> 0;
+end;
+
+procedure TMapperVrcAudio.WriteIrq(Reg: Integer; Value: Byte);
+begin
+  case Reg of
+    0:
+      FLatch := Value;
+    1:
+      begin
+        FControl := Value and 7;
+        FPending := False;
+        if (FControl and 2) <> 0 then
+        begin
+          FCounter := FLatch;
+          FPrescaler := 341
+        end
+      end;
+    2:
+      begin
+        FPending := False;
+        FControl := (FControl and 5) or ((FControl and 1) shl 1)
+      end;
+  end;
+end;
+
+function TMapperVrcAudio.CpuWrite(Address: UInt16; Value: UInt8): Boolean;
+var SelectMask, Select: Integer;
+  Ch, Reg: Uint16;
+begin
+  if Address < $8000 then
+    Exit(inherited CpuWrite(Address, Value));
+
+  if FBoard = MAPPER_VRC7 then
+  begin
+    // Decode the physical An pin, not all address bits. Submapper 0 accepts
+    // both board wirings; submapper 1 uses A3, submapper 2 uses A4.
+     SelectMask := $18;
+    if FSubmapper = 1 then
+      SelectMask := $08
+    else if FSubmapper = 2 then
+      SelectMask := $10;
+     Select := Ord((Address and SelectMask) <> 0);
+    case (Address and $F000) or (Select shl 3) of
+      $8000:
+        Prg8(0, Value and $3F);
+      $8008:
+        Prg8(1, Value and $3F);
+      $9000:
+        Prg8(2, Value and $3F);
+      $9008:
+        if ((FMode and $40) = 0) and (FSubmapper <> 1) then
+          if (Address and $20) = 0 then
+            FFmAddress := Value
+          else
+            FFm.WriteRegister(FFmAddress, Value);
+      $A000, $A008, $B000, $B008, $C000, $C008, $D000, $D008:
+        Chr1(((Address shr 12) - 10) * 2 + Select, Value);
+      $E000:
+        begin
+          if (Value and $40) <> 0 then
+          begin
+            FFm.Reset(True); // Audio reset does not reset the vibrato LFO.
+            FFmAddress := 0;
+            FFmOutput := 0;
+          end;
+          FMode := Value;
+          Mirror(Value and 3);
+          FRamEnabled := (Value and $80) <> 0;
+        end;
+      $E008:
+        WriteIrq(0, Value);
+      $F000:
+        WriteIrq(1, Value);
+      $F008:
+        WriteIrq(2, Value);
+    end;
+    Exit(True);
+  end;
+
+  if FBoard = MAPPER_VRC6B then
+    Address := (Address and $FFFC) or ((Address and 1) shl 1) or ((Address and 2) shr 1);
+  case Address and $F003 of
+    $8000..$8003:
+      Prg16(0, Value and 15);
+    $9003:
+      FAudioControl := Value;
+    $9000..$9002, $A000..$A002, $B000..$B002:
+      begin
+        Ch := (Address shr 12) - 9;
+         Reg := Address and 3;
+        FAudioRegs[Ch, Reg] := Value;
+        if (Reg = 2) and ((Value and $80) = 0) then
+        begin
+          FSteps[Ch] := 0;
+          if Ch = 2 then
+            FAccumulator := 0
+        end;
+      end;
+    $B003:
+      begin
+        FMode := Value;
+        UpdatePpu
+      end;
+    $C000..$C003:
+      Prg8(2, Value and 31);
+    $D000..$D003, $E000..$E003:
+      begin
+        FChrRegs[((Address shr 12) - 13) * 4 + (Address and 3)] := Value;
+        UpdatePpu
+      end;
+    $F000..$F002:
+      WriteIrq(Address and 3, Value);
+  end;
+  Result := True;
+end;
+
+function TMapperVrcAudio.PpuRead(Address: UInt16; out Value: UInt8): Boolean;
+var Bank: Integer;
+begin
+  if (FBoard <> MAPPER_VRC7) and (Address >= $2000) and (Address < $3F00) then
+  begin
+    Bank := FNameBanks[(Address shr 10) and 3];
+    if (FMode and $10) <> 0 then
+      Value := FChrMemory[(Bank * $400 + (Address and $3FF)) mod Length(FChrMemory)]
+    else
+      Value := FNameRam[(Bank and 1) * $400 + (Address and $3FF)];
+    Exit(True);
+  end;
+
+  Result := inherited;
+end;
+
+function TMapperVrcAudio.PpuWrite(Address: UInt16; Value: UInt8): Boolean;
+var Bank: Integer;
+begin
+  if (FBoard <> MAPPER_VRC7) and (Address >= $2000) and (Address < $3F00) then
+  begin
+    Bank := FNameBanks[(Address shr 10) and 3];
+    if (FMode and $10) = 0 then
+      FNameRam[(Bank and 1) * $400 + (Address and $3FF)] := Value
+    else if FHasChrRam then
+      FChrMemory[(Bank * $400 + (Address and $3FF)) mod Length(FChrMemory)] := Value;
+    Exit(True);
+  end;
+
+  Result := inherited;
+end;
+
+procedure TMapperVrcAudio.ClockPulseAudio;
+var Ch, Shift: Integer;
+begin
+  if (FAudioControl and 1) = 0 then
+    for  Ch := 0 to 2 do
+      if (FAudioRegs[Ch, 2] and $80) <> 0 then
+      begin
+        Dec(FTimers[Ch]);
+        if FTimers[Ch] <= 0 then
+        begin
+           Shift := 0;
+          if (FAudioControl and 4) <> 0 then
+            Shift := 8
+          else if (FAudioControl and 2) <> 0 then
+            Shift := 4;
+          FTimers[Ch] := ((FAudioRegs[Ch, 1] or ((FAudioRegs[Ch, 2] and 15) shl 8)) shr Shift) + 1;
+          if Ch < 2 then
+            FSteps[Ch] := (FSteps[Ch] + 1) and 15
+          else
+          begin
+            FSteps[Ch] := (FSteps[Ch] + 1) mod 14;
+            if FSteps[Ch] = 0 then
+              FAccumulator := 0
+            else if (FSteps[Ch] and 1) = 0 then
+              FAccumulator := (FAccumulator + (FAudioRegs[Ch, 0] and $3F)) and $FF
+          end;
+        end;
+      end;
+  for  Ch := 0 to 2 do
+  begin
+    FOutputs[Ch] := 0;
+    if (FAudioRegs[Ch, 2] and $80) <> 0 then
+      if Ch = 2 then
+        FOutputs[Ch] := FAccumulator shr 3
+      else if ((FAudioRegs[Ch, 0] and $80) <> 0) or (FSteps[Ch] <= ((FAudioRegs[Ch, 0] shr 4) and 7)) then
+        FOutputs[Ch] := FAudioRegs[Ch, 0] and 15;
+  end;
+end;
+
+procedure TMapperVrcAudio.SetRegion(Region: TNesRegion);
+begin
+  FFmCpuHz := CpuFrequency(Region);
+end;
+
+procedure TMapperVrcAudio.ClockFm;
+const
+  FM_CLOCK = 3579545; // External oscillator; independent of the console region.
+begin
+  if FSubmapper = 1 then
+    Exit; // VRC7b board has no audio oscillator.
+  Inc(FFmClock, FM_CLOCK);
+  if FFmClock < FFmCpuHz * 72 then
+    Exit;
+  Dec(FFmClock, FFmCpuHz * 72);
+  if (FMode and $40) <> 0 then
+  begin
+    FFm.ClockReset;
+    FFmOutput := 0;
+  end
+  else
+    FFmOutput := FFm.Sample;
+end;
+
+procedure TMapperVrcAudio.ClockCpu;
+begin
+  inherited;
+  if FBoard = MAPPER_VRC7 then
+    ClockFm
+  else
+    ClockPulseAudio
+end;
+
+function TMapperVrcAudio.ExpansionAudio: Double;
+begin
+  if FBoard = MAPPER_VRC7 then
+    // emu2413 output against the unit-scale nonlinear NES APU mixer.
+    // Mesen uses the same ratio with its APU output scaled by 5000.
+    Result := FFmOutput / 5000.0
+  else
+    Result := (FOutputs[0] + FOutputs[1] + FOutputs[2]) / 240.0;
+end;
+
+end.
+
