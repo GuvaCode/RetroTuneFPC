@@ -114,7 +114,7 @@ implementation
 uses
   RetroTune.Decoder.XGM,// To-DO +
   RetroTune.Decoder.AHX,// +
-  RetroTune.Decoder.AYDumps, //
+  RetroTune.Decoder.AYDumps, //+
   RetroTune.Decoder.Containers,
   RetroTune.Decoder.Digital,
   RetroTune.Decoder.DSF,
