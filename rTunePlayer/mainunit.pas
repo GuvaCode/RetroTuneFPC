@@ -116,8 +116,8 @@ uses
   RetroTune.Decoder.AHX,// +
   RetroTune.Decoder.AYDumps, //+
   RetroTune.Decoder.Containers, // +
-  RetroTune.Decoder.Digital,
-  RetroTune.Decoder.DSF,
+  RetroTune.Decoder.Digital, // +
+  RetroTune.Decoder.DSF, //
   RetroTune.Decoder.GBS,
   RetroTune.Decoder.VGM,
   RetroTune.Decoder.GYM,// сброс по лупу?
@@ -139,7 +139,7 @@ uses
   RetroTune.Decoder.ZXTrackers,
  // RetroTune.Decoder.TIA, /// To-DO
   RetroTune.Decoder.MIDI,
-  RetroTune.Decoder.Furnace;
+  RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
 
 constructor TForm1.Create(AOwner: TComponent);

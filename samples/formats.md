@@ -21,3 +21,16 @@
 | `str` | [Трёхканальный цифровой сэмплерный модуль для ZX Spectrum (Sample Tracker; AY / Covox / SounDrive / Beeper)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/str/format_str.md) | Нет |
 | `et1` | [Цифровой сэмпловый трекерный модуль для ZX Spectrum (Extreme Tracker v1.x)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/et1/format_et1.md) | Нет |
 | `pdt` | [Четырёхканальный цифровой сэмпловый модуль для ZX Spectrum (ProDigiTracker; DAC / Covox / SounDrive)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/pdt/format_pdt.md) | Нет |
+| `as0` | [Скомпилированный музыкальный модуль для ZX Spectrum (ASC Sound Master v0.x; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/as0/format_as0.md) | Нет |
+| `asc` | [Скомпилированный музыкальный модуль для ZX Spectrum (ASC Sound Master v1.x–v2.x; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/asc/format_asc.md) | Нет |
+| `ftc` | [Трёхканальный скомпилированный музыкальный модуль для ZX Spectrum (Fast Tracker; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/ftc/format_ftc.md) | Нет |
+| `gtr` | [Трёхканальный музыкальный модуль для ZX Spectrum (Global Tracker v1.x; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/gtr/format_gtr.md) | Нет |
+| `psc` | [Трёхканальный скомпилированный музыкальный модуль для ZX Spectrum (Pro Sound Creator; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/psc/format_psc.md) | Нет |
+| `psm` | [Трёхканальный скомпилированный музыкальный модуль для ZX Spectrum (Pro Sound Maker; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/psm/format_psm.md) | Нет |
+| `pt1` | [Трёхканальный музыкальный модуль для ZX Spectrum (Pro Tracker 1; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/pt1/format_pt1.md) | Нет |
+| `pt2` | [Трёхканальный музыкальный модуль для ZX Spectrum (Pro Tracker 2; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/pt2/format_pt2.md) | Нет |
+| `sqt` | [Трёхканальный музыкальный модуль для ZX Spectrum (SQ-Tracker; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/sqt/format_sqt2.md) | Нет |
+| `st1` | [Нескомпилированный модуль редактора Sound Tracker v1.x для ZX Spectrum (AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/st1/format_st1.md) | Нет |
+| `st3` | [Скомпилированный музыкальный модуль Sound Tracker 3 для ZX Spectrum (AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/st3/format_st3.md) | Нет |
+| `stp` | [Трёхканальный скомпилированный музыкальный модуль для ZX Spectrum (Sound Tracker Pro; AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/stp/format_stp.md) | Нет |
+| `s` | [Нескомпилированный модуль редактора Sound Tracker для ZX Spectrum (AY-3-8910 / YM2149)](https://github.com/GuvaCode/RetroTuneFPC/blob/main/samples/s/format_s.md) | Нет |
