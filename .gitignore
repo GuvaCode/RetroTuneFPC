@@ -37,6 +37,7 @@ templates/standard_game/
 # *.so
 *~
 *.exe
+*.zip
 *.dcu
 */__recovery/*
 *.local

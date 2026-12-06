@@ -10,9 +10,11 @@ uses
   RetroTune.Player,
   RetroTune.Spectrum,
   RetroTune.Decoder.AHX,
+
   RetroTune.Decoder.AYDumps,
   RetroTune.Decoder.Containers,
   RetroTune.Decoder.Digital,
+  RetroTune.Decoder.XGM,
   RetroTune.Decoder.DSF,
   RetroTune.Decoder.GBS,
   RetroTune.Decoder.VGM,

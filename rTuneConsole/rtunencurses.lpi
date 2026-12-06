@@ -26,7 +26,6 @@
     <Units>
       <Unit>
         <Filename Value="rtunencurses.lpr"/>
-        <IsPartOfProject Value="True"/>
         <UnitName Value="rtune_browser"/>
       </Unit>
     </Units>

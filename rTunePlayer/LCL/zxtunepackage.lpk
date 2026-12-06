@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="6">
+    <Name Value="ZxTunePackage"/>
+    <Type Value="RunAndDesignTime"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="../../retrotune/playback;../../retrotune/decoders"/>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+    </CompilerOptions>
+    <Files>
+      <Item>
+        <Filename Value="zxtunelist.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="ZXTuneList"/>
+      </Item>
+      <Item>
+        <Filename Value="slider.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="Slider"/>
+      </Item>
+      <Item>
+        <Filename Value="zxspectrumview.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="ZXSpectrumView"/>
+      </Item>
+      <Item>
+        <Filename Value="slider.pas"/>
+        <UnitName Value="Slider"/>
+      </Item>
+      <Item>
+        <Filename Value="bgratabbar.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="BGRATabBar"/>
+      </Item>
+      <Item>
+        <Filename Value="zxtuneplaylists.pas"/>
+        <UnitName Value="ZXTunePlaylists"/>
+      </Item>
+      <Item>
+        <Filename Value="bgraplayertoolbar.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="BGRAPlayerToolbar"/>
+      </Item>
+      <Item>
+        <Filename Value="../../retrotune/playback/RetroTune.Spectrum.pas"/>
+        <UnitName Value="RetroTune.Spectrum"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="bgracontrols"/>
+      </Item>
+      <Item>
+        <PackageName Value="FCL"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

@@ -1,0 +1,197 @@
+object Form1: TForm1
+  Left = 786
+  Height = 412
+  Top = 382
+  Width = 631
+  Caption = 'Form1'
+  ClientHeight = 412
+  ClientWidth = 631
+  Color = clForm
+  Menu = MainMenu
+  LCLVersion = '4.99.0.0'
+  OnCreate = FormCreate
+  object TrackBar1: TTrackBar
+    Left = 8
+    Height = 37
+    Top = 384
+    Width = 100
+    Position = 0
+    OnChange = TrackBar1Change
+    Color = clForm
+    ParentColor = False
+    TabOrder = 0
+  end
+  object PnlList: TPanel
+    Left = 6
+    Height = 78
+    Top = 140
+    Width = 619
+    Align = alClient
+    BorderSpacing.Left = 6
+    BorderSpacing.Right = 6
+    BorderSpacing.Bottom = 6
+    BevelOuter = bvNone
+    Caption = 'PnlList'
+    ClientHeight = 78
+    ClientWidth = 619
+    Color = clForm
+    ParentBackground = False
+    ParentColor = False
+    TabOrder = 1
+    object Notebook1: TNotebook
+      Left = 0
+      Height = 78
+      Top = 0
+      Width = 619
+      Align = alClient
+      Color = clForm
+      TabOrder = 0
+    end
+  end
+  object PnlPlayBack: TPanel
+    Left = 4
+    Height = 20
+    Top = 4
+    Width = 623
+    Align = alTop
+    BorderSpacing.Around = 4
+    Caption = 'PnlPlayBack'
+    ClientHeight = 20
+    ClientWidth = 623
+    Color = clForm
+    ParentBackground = False
+    ParentColor = False
+    TabOrder = 2
+    object Button1: TButton
+      Left = 1
+      Height = 18
+      Top = 1
+      Width = 75
+      Align = alLeft
+      Caption = 'Button1'
+      Color = 2105120
+      TabOrder = 0
+      OnClick = Button1Click
+    end
+  end
+  object TabList: TBGRATabBar
+    Left = 6
+    Height = 30
+    Top = 110
+    Width = 619
+    BitmapAutoScale = False
+    Align = alTop
+    Alignment = taLeftJustify
+    BorderSpacing.Left = 6
+    BorderSpacing.Right = 6
+    Caption = 'TabList'
+    Color = clBlack
+    ParentColor = False
+    TabOrder = 3
+    TabStop = True
+  end
+  object VisPanel: TPanel
+    Left = 6
+    Height = 164
+    Top = 224
+    Width = 619
+    Align = alBottom
+    BorderSpacing.Around = 6
+    BevelOuter = bvNone
+    BorderStyle = bsSingle
+    Caption = 'VisPanel'
+    ClientHeight = 162
+    ClientWidth = 617
+    Color = clForm
+    ParentBackground = False
+    ParentColor = False
+    TabOrder = 4
+    Visible = False
+    object ZXSpectrumView1: TZXSpectrumView
+      Left = 0
+      Height = 162
+      Top = 0
+      Width = 617
+      Align = alClient
+      Alignment = taLeftJustify
+      Color = clWhite
+      ParentColor = False
+      TabOrder = 0
+      Attack = 0.649999976158142
+      Release = 0.180000007152557
+    end
+  end
+  object PlayerBar: TBGRAPlayerToolbar
+    Left = 6
+    Height = 74
+    Top = 30
+    Width = 619
+    BitmapAutoScale = False
+    Align = alTop
+    Alignment = taLeftJustify
+    BorderSpacing.Around = 6
+    Caption = 'PlayerBar'
+    ClientHeight = 74
+    ClientWidth = 619
+    Color = clBlack
+    ParentColor = False
+    TabOrder = 5
+    Buttons = [pbPrev, pbPlayPause, pbStop, pbNext, pbMute]
+    OnVolumeChange = PlayerBarVolumeChange
+    OnPositionChange = PlayerBarPositionChange
+  end
+  object StatusBar1: TStatusBar
+    Left = 0
+    Height = 18
+    Top = 394
+    Width = 631
+    Panels = <>
+  end
+  object OpenDialog1: TOpenDialog
+    Options = [ofAllowMultiSelect, ofEnableSizing, ofViewDetail]
+    Left = 48
+    Top = 168
+  end
+  object MainMenu: TMainMenu
+    Left = 152
+    Top = 168
+    object FilesMnu: TMenuItem
+      Caption = 'Файл'
+      object FilesMenuOpen: TMenuItem
+        Action = FileOpen
+        Caption = 'О&ткрыть файлы...'
+      end
+      object FilesMenuAdd: TMenuItem
+        Action = FileAdd
+      end
+      object Separator1: TMenuItem
+        Caption = '-'
+      end
+      object MenuItemAbout: TMenuItem
+        Caption = 'MenuItemAbout'
+        ImageIndex = 8
+      end
+    end
+    object MenuItem1: TMenuItem
+      Caption = 'MenuItem1'
+    end
+  end
+  object ActionList: TActionList
+    Left = 264
+    Top = 168
+    object FileOpen: TFileOpen
+      Category = 'File'
+      Caption = 'О&ткрыть ...'
+      Hint = 'Открыть'
+      ImageIndex = 2
+      ShortCut = 16463
+    end
+    object FileAdd: TFileOpen
+      Category = 'File'
+      Caption = '&Добавить файлы ...'
+      Hint = 'Открыть'
+      ImageIndex = 6
+      ShortCut = 24655
+    end
+  end
+end
