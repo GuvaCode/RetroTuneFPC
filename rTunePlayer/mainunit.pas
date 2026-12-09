@@ -5,15 +5,56 @@ unit mainUnit;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls,
+  RetroTune.Decoder, Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls,
   StdCtrls, ComCtrls, Menus, ActnList, StdActns,
   BGRABitmapTypes, BGRATabBar,
   ZXTunePlaylists, ZXTuneList, BGRAPlayerToolbar,
-  ZXSpectrumView,
+
+  RetroTune.Player,
   RetroTune.Spectrum,
+  ZXSpectrumView,
+
+
+  PlaylistTabs;
+
+
+
+{{$mode Delphi}{$H+}
+
+uses
+  {$IFDEF UNIX}cthreads,{$ENDIF} dynlibs,
+   initc, ncurses, panel,
+  SysUtils, Classes, Math,
   RetroTune.Decoder,
   RetroTune.Player,
-  PlaylistTabs;
+  RetroTune.Spectrum,
+  RetroTune.Decoder.AHX,
+
+  RetroTune.Decoder.AYDumps,
+  RetroTune.Decoder.Containers,
+  RetroTune.Decoder.Digital,
+  RetroTune.Decoder.XGM,
+  RetroTune.Decoder.DSF,
+  RetroTune.Decoder.GBS,
+  RetroTune.Decoder.VGM,
+  RetroTune.Decoder.GYM,
+  RetroTune.Decoder.HES,
+  RetroTune.Decoder.KSS,
+  RetroTune.Decoder.NSF,
+  RetroTune.Decoder.NSFe,
+  RetroTune.Decoder.OPLDumps,
+  RetroTune.Decoder.ProTracker,
+  RetroTune.Decoder.PT3,
+  RetroTune.Decoder.SAA,
+  RetroTune.Decoder.SID,
+  RetroTune.Decoder.SPC,
+  RetroTune.Decoder.TRDOS,
+  RetroTune.Decoder.TurboFM,
+  RetroTune.Decoder.XM,
+  RetroTune.Decoder.ZXTrackers,
+  RetroTune.Decoder.MIDI,
+  RetroTune.Decoder.Furnace;    }
+
 
 type
   { Главная форма приложения. }
@@ -133,10 +174,11 @@ uses
   RetroTune.Decoder.SPC,
   RetroTune.Decoder.TRDOS,
   RetroTune.Decoder.TurboFM,
-
+  RetroTune.Decoder.MoonBlaster,
+  RetroTune.Decoder.MoonBlasterWave,
   RetroTune.Decoder.S3M,
   RetroTune.Decoder.XM,
-  RetroTune.Decoder.ZXTrackers,
+  RetroTune.Decoder.ZXTrackers, //+
  // RetroTune.Decoder.TIA, /// To-DO
   RetroTune.Decoder.MIDI,
   RetroTune.Decoder.Furnace; // +

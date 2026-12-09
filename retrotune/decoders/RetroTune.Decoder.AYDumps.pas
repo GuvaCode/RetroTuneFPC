@@ -2110,7 +2110,8 @@ var
   Current: Integer;
   C: Integer;
 begin
-  ValidateSeekSeconds(Seconds);
+  Result := DefaultSeekTo(Self, Seconds);
+ { ValidateSeekSeconds(Seconds);
 
   // Полный сброс — как в SelectTrack.
   Chip.Reset;
@@ -2142,7 +2143,7 @@ begin
   // Иначе следующий Render сбросит Frame на 0 и «вернёт на начало».
   Position := Done;
 
-  Result := Done / 44100.0;
+  Result := Done / 44100.0;  }
 end;
 
 {

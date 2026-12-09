@@ -31,21 +31,6 @@
         <PackageName Value="ray4laz"/>
       </Item>
     </RequiredPackages>
-    <Units>
-      <Unit>
-        <Filename Value="rtune_browser.lpr"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="retrospectrumview.pas"/>
-        <IsPartOfProject Value="True"/>
-        <UnitName Value="RetroSpectrumView"/>
-      </Unit>
-      <Unit>
-        <Filename Value="shaders.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-    </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
@@ -54,14 +39,9 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/trackers/amiga"/>
+      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/hardware/zx;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/trackers/amiga"/>
       <UnitOutputDirectory Value="../temp/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
-    <CodeGeneration>
-      <Optimizations>
-        <OptimizationLevel Value="2"/>
-      </Optimizations>
-    </CodeGeneration>
     <Linking>
       <Debugging>
         <GenerateDebugInfo Value="False"/>

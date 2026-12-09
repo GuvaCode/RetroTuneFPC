@@ -3,7 +3,7 @@
 interface
 
 uses
-  SysUtils, RetroTune.Decoder, NES.CPU, NES.APU, NES.Types, NES.Mapper,
+  SysUtils, RetroTune.Decoder, HW.MOS6502, NES.APU, NES.Types, NES.Mapper,
   NES.Audio.FDS;
 
 type

@@ -1,10 +1,10 @@
 object Form1: TForm1
   Left = 786
-  Height = 412
+  Height = 316
   Top = 382
   Width = 631
   Caption = 'Form1'
-  ClientHeight = 412
+  ClientHeight = 316
   ClientWidth = 631
   Color = clForm
   Menu = MainMenu
@@ -23,8 +23,8 @@ object Form1: TForm1
   end
   object PnlList: TPanel
     Left = 6
-    Height = 78
-    Top = 140
+    Height = 1
+    Top = 137
     Width = 619
     Align = alClient
     BorderSpacing.Left = 6
@@ -32,7 +32,7 @@ object Form1: TForm1
     BorderSpacing.Bottom = 6
     BevelOuter = bvNone
     Caption = 'PnlList'
-    ClientHeight = 78
+    ClientHeight = 1
     ClientWidth = 619
     Color = clForm
     ParentBackground = False
@@ -40,7 +40,7 @@ object Form1: TForm1
     TabOrder = 1
     object Notebook1: TNotebook
       Left = 0
-      Height = 78
+      Height = 1
       Top = 0
       Width = 619
       Align = alClient
@@ -93,7 +93,7 @@ object Form1: TForm1
   object VisPanel: TPanel
     Left = 6
     Height = 164
-    Top = 224
+    Top = 128
     Width = 619
     Align = alBottom
     BorderSpacing.Around = 6
@@ -143,7 +143,7 @@ object Form1: TForm1
   object StatusBar1: TStatusBar
     Left = 0
     Height = 18
-    Top = 394
+    Top = 298
     Width = 631
     Panels = <>
   end

@@ -5,8 +5,8 @@ interface
 implementation
 
 uses
-  SysUtils, Math, Generics.Collections, RetroTune.Decoder,
-  RetroTune.Binary;
+  SysUtils, Classes, Math, Generics.Collections, RetroTune.Decoder, System.UITypes,
+  RetroTune.Binary, Core.Emulation.Types;//, ZX.Console, ZX.Machine;
 
 type
   TDiskSong = record
@@ -22,8 +22,15 @@ type
     FSongs: TArray<TDiskSong>;
     FBase: ITuneDecoder;
     FInfo: TTuneInfo;
+    // Emulation mode (BASIC loaders)
+    FDiskData: TBytes;
+    FPrograms: TArray<string>;
+   // FConsole: TZXConsole;
+    FDiskFrame, FDiskPosition: Integer;
+   // procedure RunProgram(const Name: string);
   public
     constructor Create(const Data: TBytes; SCL: Boolean);
+    destructor Destroy; override;
     function GetInfo: TTuneInfo;
     procedure SelectTrack(Index: Integer);
     function Render(var Samples: array of SmallInt; Frames: Integer): Integer;
@@ -65,6 +72,41 @@ var
   begin
     V := LE16(Data, P);
     Result := (V >= Minimum) and (V < Length(Data));
+  end;
+
+  // MoonBlaster 1.4 (.mbm) has no magic signature. Structural plausibility:
+  // optional $FF edit marker, order count 1..201, header + order table in bounds,
+  // and at least one pattern pointer inside the file.
+  function LooksLikeMBM: Boolean;
+  var
+    Start, Count, Table, PatternCount, i: Integer;
+    Number: Byte;
+  begin
+    Result := False;
+    if Length(Data) < 377 then
+      Exit;
+    Start := Ord(Data[0] = $FF);
+    Count := Integer(Data[Start]) + 1;
+    if (Count < 1) or (Count > 201) then
+      Exit;
+    Table := Start + 376 + Count;
+    if Table + Count > Length(Data) then
+      Exit;
+    PatternCount := 0;
+    for i := 0 to Count - 1 do
+    begin
+      Number := Data[Start + 376 + I];
+      if Number > PatternCount then
+        PatternCount := Number;
+    end;
+    if PatternCount = 0 then
+      Exit;
+    if Table + PatternCount * 2 > Length(Data) then
+      Exit;
+    for I := 0 to PatternCount - 1 do
+      if LE16(Data, Table + I * 2) > Length(Data) then
+        Exit;
+    Result := True;
   end;
 
 begin
@@ -131,6 +173,17 @@ begin
             Decoder := nil;
         end;
       end;
+
+    // MoonBlaster: MBMS + $10 covers both .mwm and .mfm; byte 5 distinguishes them.
+    // .mbm has no MBMS signature and is detected by structure only.
+    if (Length(Data) >= 6) and Signature(Data, 0, 'MBMS') and (Data[4] = $10) then
+      case Data[5] of
+        $01: Add('.mfm');
+        $07, $08: Add('.mwm');
+      end
+    else if LooksLikeMBM then
+      Add('.mbm');
+
     if Signature(Data, 0, 'PSID') or Signature(Data, 0, 'RSID') then
       Add('.sid');
     if Signature(Data, 0, 'CHIPTUNE') then
@@ -141,6 +194,7 @@ begin
       Add('.gtr');
     if Signature(Data, 0, 'FAST TRACKER') or Signature(Data, 0, 'FastTracker') then
       Add('.ftc');
+
     if (Data[0] > 0) and (Data[0] <= 32) then
     begin
       // ASC v1: tempo/loop, three relative tables, position count and indices.
@@ -201,7 +255,10 @@ var
   FileData: TBytes;
   Song: TDiskSong;
   Decoder: ITuneDecoder;
-  Found: Boolean;
+  Found, Valid: Boolean;
+  Programs: TArray<string>;
+  Name: String;
+  C: Char;
 begin
   inherited Create;
   Skipped := 0;
@@ -291,10 +348,38 @@ begin
         Songs.Add(Song);
       end
       else
+      begin
         Inc(Skipped);
+        // Some demos use a BASIC loader with machine code in subsequent sectors.
+        if not SCL and (Data[Entry + 8] = Ord('B')) and (Size >= FileLength + 512) then
+        begin
+          Name := TextField(Data, Entry, 8);
+          Valid := (Name <> '') and not SameText(Name, 'boot');
+          for C in Name do
+            Valid := Valid and CharInSet(C, ['A'..'Z', 'a'..'z', '0'..'9']);
+          if Valid then
+            Programs := Programs + [Name];
+        end;
+      end;
     end;
     if Songs.Count = 0 then
-      raise EArgumentException.Create('No supported music found in TR-DOS image');
+    begin
+      if Length(Programs) = 0 then
+        raise EArgumentException.Create('No supported music found in TR-DOS image');
+      FDiskData := Data;
+      FPrograms := Programs;
+      FInfo.TrackCount := Length(Programs);
+      SetLength(FInfo.TrackNames, FInfo.TrackCount);
+      for I := 0 to FInfo.TrackCount - 1 do
+        FInfo.TrackNames[I] := FPrograms[I];
+      FInfo.SampleRate := 44100;
+      FInfo.Channels := 2;
+      FInfo.Details := 'TR-DOS BASIC loader / Pentagon 128 / AY and SAA1099';
+      SetLength(FInfo.TrackDurations, FInfo.TrackCount);
+      for I := 0 to FInfo.TrackCount - 1 do
+        FInfo.TrackDurations[I] := -1;
+      Exit;
+    end;
     FSongs := Songs.ToArray;
     FInfo.TrackCount := Length(FSongs);
     FInfo.SampleRate := 44100;
@@ -318,6 +403,94 @@ begin
   end;
 end;
 
+destructor TTRDOSDecoder.Destroy;
+begin
+  //FConsole.Free;
+  inherited;
+end;
+
+
+{
+procedure TTRDOSDecoder.RunProgram(const Name: string);
+
+  procedure RunFrames(Count: Integer; Key: Byte = 0; Modifier: Byte = 0);
+  var Keys: TZXHostKeys; Frame: Integer;
+  begin
+    Keys := Default(TZXHostKeys);
+    if Key <> 0 then
+      Keys[Key] := True;
+    if Modifier <> 0 then
+      Keys[Modifier] := True;
+    FConsole.SetInput(Default(TEmulatorInput), Keys);
+    for Frame := 1 to Count do
+      FConsole.RunFrame;
+  end;
+
+  procedure Press(Key: Byte; Modifier: Byte = 0);
+  begin
+    RunFrames(5, Key, Modifier);
+    RunFrames(8);
+  end;
+
+var Machine: TZXMachineConfig;
+    Options: TZXRuntimeOptions;
+    Active, Frame, Peak, I: Integer;
+    PCM: TArray<SmallInt> ;
+    C: Char;
+    Modifier: Byte;
+begin
+  FreeAndNil(FConsole);
+  FConsole := TZXConsole.Create;
+  Machine := TZXMachineConfig.ForModel(zmPentagon128);
+  Machine.SAA1099 := True;
+  //FConsole.Load(FDiskData, 'music.trd', Machine);
+  Options := TZXRuntimeOptions.Defaults;
+  Options.AutoLoad := False;
+  Options.DiskWriteProtected := True;
+  FConsole.ApplyOptions(Options);
+
+  RunFrames(420);
+  Press(vk7, vkShift); // Wrap from Tape Loader to TR-DOS.
+  Press(vkReturn);
+  RunFrames(170);
+  Press(vkR); // RUN keyword.
+  Press(vkP, vkControl);
+  for  C in Name do
+  begin
+    Modifier := 0;
+    if CharInSet(C, ['A'..'Z']) then
+      Modifier := vkShift;
+    Press(Ord(UpCase(C)), Modifier);
+  end;
+  Press(vkP, vkControl);
+  Press(vkReturn);
+
+  // Let the disk loader finish, then retain the first frame with program audio.
+  Active := 0;
+  for Frame := 1 to 1800 do
+  begin
+    FConsole.RunFrame;
+    if FConsole.CPU.ProgramCounter < $4000 then
+      Continue;
+    PCM := FConsole.Samples;
+    Peak := 0;
+    for I := 0 to FConsole.SampleFrames * 2 - 1 do
+      Peak := Max(Peak, Abs(Integer(PCM[I])));
+    if Peak > 48 then
+      Inc(Active)
+    else
+      Active := 0;
+    if Active = 2 then
+    begin
+      FDiskFrame := FConsole.SampleFrames;
+      FDiskPosition := 0;
+      Exit;
+    end;
+  end;
+  FreeAndNil(FConsole);
+  raise EArgumentException.CreateFmt('TR-DOS program %s did not start audio', [Name]);
+end;
+ }
 function TTRDOSDecoder.GetInfo: TTuneInfo;
 begin
   Result := FInfo;
@@ -325,6 +498,13 @@ end;
 
 procedure TTRDOSDecoder.SelectTrack(Index: Integer);
 begin
+  {if Length(FPrograms) <> 0 then
+  begin
+    if (Index < 0) or (Index >= Length(FPrograms)) then
+      raise EArgumentOutOfRangeException.Create('TR-DOS program');
+    RunProgram(FPrograms[Index]);
+    Exit;
+  end; }
   if (Index < 0) or (Index >= Length(FSongs)) then
     raise EArgumentOutOfRangeException.Create('TR-DOS music file');
   FBase := TTuneDecoders.OpenData(FSongs[Index].Data, FSongs[Index].Extension);
@@ -332,12 +512,36 @@ begin
 end;
 
 function TTRDOSDecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
-begin
-  Result := FBase.Render(Samples, Frames);
+var Count: Int64;
+    PCM: TArray<SmallInt> ;
+begin   //  Result := FBase.Render(Samples, Frames);
+  if Length(FPrograms) = 0 then
+    Exit(FBase.Render(Samples, Frames));
+  if (Frames < 0) or (Frames > 4096) or (Frames > Length(Samples) div 2) then
+    raise EArgumentOutOfRangeException.Create('Invalid PCM frame count');
+ { if FConsole = nil then
+    raise EInvalidOpException.Create('Select a TR-DOS program before rendering');
+  Result := 0;
+  while Result < Frames do
+  begin
+    if FDiskPosition >= FDiskFrame then
+    begin
+      FConsole.RunFrame;
+      FDiskFrame := FConsole.SampleFrames;
+      FDiskPosition := 0;
+    end;
+    Count := Min(FDiskFrame - FDiskPosition, Frames - Result);
+    PCM := FConsole.Samples;
+    Move(PCM[FDiskPosition * 2], Samples[Result * 2], Count * 4);
+    Inc(Result, Count);
+    Inc(FDiskPosition, Count);
+  end;  }
 end;
 
 function TTRDOSDecoder.SeekTo(Seconds: Double): Double;
 begin
+  if Length(FPrograms) <> 0 then
+    Exit(DefaultSeekTo(Self, Seconds));
   Result := FBase.SeekTo(Seconds);
 end;
 

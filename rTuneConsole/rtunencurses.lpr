@@ -10,7 +10,8 @@ uses
   RetroTune.Player,
   RetroTune.Spectrum,
   RetroTune.Decoder.AHX,
-
+  RetroTune.Decoder.MoonBlaster,
+  RetroTune.Decoder.MoonBlasterWave,
   RetroTune.Decoder.AYDumps,
   RetroTune.Decoder.Containers,
   RetroTune.Decoder.Digital,

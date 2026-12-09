@@ -4,7 +4,6 @@ interface
 
 uses
   SysUtils, Core.AudioFilter, FPC.Compat;
-
 type
   TYM2149StateField = procedure(var Value; Size: Integer) of object;
 
@@ -15,15 +14,16 @@ type
   TYM2149PortRead = function(Port: Integer): Byte of object;
 
   TYM2149PortWrite = procedure(Port: Integer; Value: Byte) of object;
+
   // Independent of CPU/memory. Clock is the input clock; SEL low divides it by 2.
-
-  { TYM2149F }
-
   TYM2149F = class
   private
     FRegisters: array[0..15] of Byte;
     FAddress: Byte;
     FAYModel: Boolean;
+    FEnvelopeShift: array[0..2] of Byte;
+    FEnvelopePulse: Byte;
+    FMaxZeroTonePeriod: Boolean;
     FDACOverride: array[0..2] of Double;
     FOnNativeTick: TYM2149NativeTick;
     FClock, FSampleRate, FDivider: Integer;
@@ -53,13 +53,16 @@ type
     // Negative amplitude releases the sample DAC override.
     procedure SetDACOverride(Channel: Integer; Amplitude: Double);
     procedure SetPan(Channel: Integer; Left, Right: Double);
+    procedure SetEnvelopeShift(Channel, Bits: Integer);
+    procedure TriggerEnvelopePulse(Channel: Integer);
+    procedure SerializeEnvelopePulse(const Field: TYM2149StateField);
     procedure Step(out Levels: TYM2149Levels);
     procedure GenerateNative(out Left, Right: Double);
     procedure Sample(out Left, Right: SmallInt);
     procedure Render(var PCM: array of SmallInt; Frames: Integer);
-    procedure SkipSample;
     procedure SerializeState(const Field: TYM2149StateField);
     property AYModel: Boolean read FAYModel write FAYModel;
+    property MaxZeroTonePeriod: Boolean read FMaxZeroTonePeriod write FMaxZeroTonePeriod;
     property OnNativeTick: TYM2149NativeTick read FOnNativeTick write FOnNativeTick;
     property Clock: Integer read FClock;
     property SampleRate: Integer read FSampleRate;
@@ -102,8 +105,7 @@ const
     0.246387426566, 0.281101701381, 0.333730067903, 0.400427252613,
     0.467383840696, 0.53443198291, 0.635172045472, 0.75800717174, 0.879926756695, 1);
 
-constructor TYM2149F.Create(Clock: Integer; SampleRate: Integer;
-  SelectPinHigh: Boolean);
+constructor TYM2149F.Create(Clock, SampleRate: Integer; SelectPinHigh: Boolean);
 var i: Integer;
 begin
   inherited Create;
@@ -136,7 +138,7 @@ begin
     raise EArgumentOutOfRangeException.Create('Invalid YM2149 clock');
 
   FClock := Value;
-  for i := 0 to 1 do
+  for  i := 0 to 1 do
     FFilter[i].Configure(FClock / FDivider, Min(14000, FSampleRate * 0.4));
 end;
 
@@ -150,7 +152,7 @@ begin
 end;
 
 procedure TYM2149F.Reset;
-var C, i: integer;
+var c,i: Integer;
 begin
   FillChar(FRegisters, SizeOf(FRegisters), 0);
   FillChar(FToneCounter, SizeOf(FToneCounter), 0);
@@ -161,6 +163,7 @@ begin
   FNoise := 1;
   FNoiseCounter := 0;
   FEnvelopeCounter := 0;
+  FEnvelopePulse := 0;
   FSegment := 0;
   ResetEnvelopeSegment;
   FPhase := 0;
@@ -198,6 +201,8 @@ begin
     raise EArgumentOutOfRangeException.Create('Invalid YM2149 register');
 
   Previous := FRegisters[RegisterID];
+  if (FEnvelopePulse <> 0) and (RegisterID >= 8) and (RegisterID <= 10) then
+    FEnvelopePulse := FEnvelopePulse and not (1 shl (RegisterID - 8));
   FRegisters[RegisterID] := Value and RegisterMasks[RegisterID];
   if RegisterID = 13 then
   begin
@@ -208,7 +213,7 @@ begin
   if Assigned(FOnPortWrite) then
     if RegisterID >= 14 then
     begin
-       Port := RegisterID - 14;
+      Port := RegisterID - 14;
       if (FRegisters[7] and (64 shl Port)) <> 0 then
         FOnPortWrite(Port, Value);
     end
@@ -241,6 +246,21 @@ begin
     raise EArgumentOutOfRangeException.Create('Invalid AY/YM sample DAC');
 
   FDACOverride[Channel] := Amplitude;
+end;
+
+procedure TYM2149F.SetEnvelopeShift(Channel, Bits: Integer);
+begin
+  FEnvelopeShift[Channel] := Bits;
+end;
+
+procedure TYM2149F.TriggerEnvelopePulse(Channel: Integer);
+begin
+  FEnvelopePulse := FEnvelopePulse or (1 shl Channel);
+end;
+
+procedure TYM2149F.SerializeEnvelopePulse(const Field: TYM2149StateField);
+begin
+  Field(FEnvelopePulse, SizeOf(FEnvelopePulse));
 end;
 
 procedure TYM2149F.SetPan(Channel: Integer; Left, Right: Double);
@@ -280,13 +300,14 @@ end;
 
 procedure TYM2149F.Step(out Levels: TYM2149Levels);
 var Feedback: Cardinal;
-    i, EnvelopePeriod, Period: integer;
+    EnvelopePeriod: Extended;
+    Channel, i, Period: Integer;
 begin
   Inc(FNoiseCounter);
   if FNoiseCounter >= Max(1, Integer(FRegisters[6])) * 2 then
   begin
     FNoiseCounter := 0;
-     Feedback := (FNoise xor (FNoise shr 3)) and 1;
+    Feedback := (FNoise xor (FNoise shr 3)) and 1;
     FNoise := (FNoise shr 1) or (Feedback shl 16);
   end;
   Inc(FEnvelopeCounter);
@@ -295,11 +316,23 @@ begin
   begin
     FEnvelopeCounter := 0;
     StepEnvelope;
+    if FEnvelopePulse <> 0 then
+    begin
+      for Channel := 0 to 2 do
+        if FEnvelopePulse and (1 shl Channel) <> 0 then
+          FRegisters[8 + Channel] := 0;
+      FEnvelopePulse := 0;
+    end;
   end;
-  for  i := 0 to 2 do
+  for i := 0 to 2 do
   begin
     Inc(FToneCounter[i]);
-    Period := Max(1, Integer(FRegisters[i * 2]) + Integer(FRegisters[i * 2 + 1]) * 256);
+    Period := Integer(FRegisters[i * 2]) + Integer(FRegisters[i * 2 + 1]) * 256;
+    if Period = 0 then
+      if FMaxZeroTonePeriod then
+        Period := $1000
+      else
+        Period := 1;
     if FToneCounter[i] >= Period then
     begin
       FToneCounter[i] := 0;
@@ -309,7 +342,7 @@ begin
     if (FTone[i] or ((FRegisters[7] and (1 shl i)) <> 0)) and
       (((FNoise and 1) <> 0) or ((FRegisters[7] and (8 shl i)) <> 0)) then
       if (FRegisters[8 + i] and 16) <> 0 then
-        Levels[i] := FEnvelope
+        Levels[i] := FEnvelope shr FEnvelopeShift[i]
       else
         Levels[i] := (FRegisters[8 + i] and 15) * 2 + 1;
   end;
@@ -355,32 +388,13 @@ begin
 end;
 
 procedure TYM2149F.Render(var PCM: array of SmallInt; Frames: Integer);
-var i: Integer;
+var I: Integer;
 begin
   if (Frames < 0) or (Frames > Length(PCM) div 2) then
     raise EArgumentOutOfRangeException.Create('Invalid YM2149 buffer');
 
-  for  i := 0 to Frames - 1 do
+  for i := 0 to Frames - 1 do
     Sample(PCM[i * 2], PCM[i * 2 + 1]);
-end;
-
-procedure TYM2149F.SkipSample;
-
-var
-  L: Double;
-  R: Double;
-begin
-  FPhase := FPhase + FClock / (FPCDouble(FDivider) * FSampleRate);
-  while FPhase >= 1 do
-  begin
-    FPhase := FPhase - 1;
-    GenerateNative(L, R);
-    FFiltered[0] := FFilter[0].Process(L);
-    FFiltered[1] := FFilter[1].Process(R);
-  end;
-  // Keep DC-blocker and filter states identical to Sample; discard output.
-  FDC[0].Process(FFiltered[0]);
-  FDC[1].Process(FFiltered[1]);
 end;
 
 procedure TYM2149F.SerializeState(const Field: TYM2149StateField);

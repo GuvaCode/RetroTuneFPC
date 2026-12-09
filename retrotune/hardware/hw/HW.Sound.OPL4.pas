@@ -1,10 +1,12 @@
 ﻿unit HW.Sound.OPL4;
-{$MODE DELPHI}
-{$MODESWITCH ADVANCEDRECORDS}
+ {$MODE DELPHI}
 interface
 
 uses
   SysUtils, HW.Sound.OPL3, Core.Snapshots;
+
+const
+  OPL4ClocksPerSample = 768;
 
 type
   TOPL4Read = function(Context: Pointer; Address: Cardinal; MemoryMode: Boolean): Byte;
@@ -44,6 +46,7 @@ type
     function Fetch(const V: TOPL4Voice; Position: Word): Integer;
     procedure LoadHeader(Index: Integer);
   public
+    class function LoadWaveROM: TBytes; static;
     constructor Create(Context: Pointer; ReadMemory: TOPL4Read; WriteMemory: TOPL4Write);
     destructor Destroy; override;
     procedure Reset;
@@ -61,7 +64,9 @@ type
 implementation
 
 uses
-  Classes, Math;
+  Classes, Math, Core.EmbeddedFirmware;
+{$R HW.Sound.OPL4.Waves.res}
+// {$R 'HW.Sound.OPL4.Waves.res' 'HW.Sound.OPL4.Waves.rc'}
 
 const
   LfoSteps: array[0..7] of Integer = (1, 12, 19, 25, 31, 35, 37, 42);
@@ -93,14 +98,26 @@ begin
 end;
 
 function Attenuate(Sample, Attenuation: Integer): Integer;
-var
-  Gain: Integer;
+var Gain: Integer;
 begin
   if Attenuation >= 640 then
     Exit(0);
   // 6 dB halves the signal; intermediate ladder steps interpolate linearly.
   Gain := (32768 * (128 - (Attenuation and 63))) shr (7 + (Attenuation shr 6));
   Result := Floor(Int64(Sample) * Gain / 32768);
+end;
+
+class function TOPL4.LoadWaveROM: TBytes;
+var Stream: TBytesStream;
+begin
+  Stream := OpenEmbeddedFirmware(HInstance, 'RA1F437E73C44A821');
+  try
+    if Stream.Size <> $200000 then
+      raise EReadError.Create('Invalid YRW801 wavetable ROM size');
+    Result := Stream.Bytes;
+  finally
+    Stream.Free;
+  end;
 end;
 
 constructor TOPL4.Create(Context: Pointer; ReadMemory: TOPL4Read; WriteMemory: TOPL4Write);
@@ -121,14 +138,13 @@ begin
 end;
 
 procedure TOPL4.Reset;
-var
-  I: Integer;
+var i: Integer;
 begin
   FFM.Reset;
   FillChar(FRegisters, SizeOf(FRegisters), 0);
   FRegisters[$F8] := $1B;
   FillChar(FVoices, SizeOf(FVoices), 0);
-  for I := 0 to 23 do
+  for  I := 0 to 23 do
     FVoices[I].Envelope := 640;
   FFMLatch := 0;
   FWaveLatch := 0;
@@ -156,8 +172,7 @@ begin
 end;
 
 function TOPL4.Rate(Index, Value: Integer): Integer;
-var
-  RC: Integer;
+var RC: Byte;
 begin
   if Value = 0 then
     Exit(0);
@@ -187,24 +202,24 @@ begin
 end;
 
 procedure TOPL4.LoadHeader(Index: Integer);
-var
-  Wave, Bank, Address, I: Integer;
-  B: array[0..11] of Byte;
-  V: POPL4Voice;
+var Wave, Bank, Address, I: Integer;
+    B: array[0..11] of Byte;
+    V: POPL4Voice;
 begin
   Wave := Integer(FRegisters[8 + Index]) or ((FRegisters[$20 + Index] and 1) shl 8);
   Bank := (FRegisters[2] shr 2) and 7;
   Address := Wave * 12;
   if (Wave >= 384) and (Bank <> 0) then
     Address := Bank * $80000 + (Wave - 384) * 12;
-  for I := 0 to 11 do
+
+  for  I := 0 to 11 do
     B[I] := MemoryRead(Address + I);
   V := @FVoices[Index];
   V.Format := B[0] shr 6;
   V.Start := ((Cardinal(B[0]) and 63) shl 16) or (Cardinal(B[1]) shl 8) or B[2];
   V.LoopPosition := (Word(B[3]) shl 8) or B[4];
   V.EndNegative := (Word(B[5]) shl 8) or B[6];
-  for I := 7 to 11 do
+  for  I := 7 to 11 do
     WriteWave($80 + Index + (I - 7) * 24, B[I]);
   V.Position := 0;
   V.Fraction := 0;
@@ -214,8 +229,8 @@ begin
 end;
 
 procedure TOPL4.WriteWave(RegisterIndex, Value: Byte);
-var
-  Old, I: Integer;
+var Old: Byte;
+    I: Integer;
 begin
   Old := FRegisters[RegisterIndex];
   FRegisters[RegisterIndex] := Value;
@@ -235,7 +250,7 @@ begin
   end;
   if (RegisterIndex < 8) or (RegisterIndex > $F7) then
     Exit;
-  I := (RegisterIndex - 8) mod 24;
+   I := (RegisterIndex - 8) mod 24;
   case (RegisterIndex - 8) div 24 of
     0:
       LoadHeader(I);
@@ -361,10 +376,9 @@ begin
 end;
 
 procedure TOPL4.EnvelopeTick(Index: Integer);
-var
-  V: POPL4Voice;
-  SL, R, Shift, Step: Integer;
-  Counter: Cardinal;
+var V: POPL4Voice;
+    SL, R, Shift, Step: Integer;
+    Counter: Cardinal;
 begin
   V := @FVoices[Index];
   if V.State = 0 then
@@ -374,6 +388,7 @@ begin
     SL := 992;
   if (V.State = 2) and (V.Envelope >= SL) then
     V.State := 3;
+
   case V.State of
     1:
       R := Rate(Index, FRegisters[$98 + Index] shr 4);
@@ -418,10 +433,10 @@ end;
 procedure TOPL4.Sample(out Left, Right: Double);
 var
   FMLeft, FMRight: SmallInt;
-  I, Target, LFO, Env, N, Interpolated, Output, Pan, Octave, FN, Triangle: Integer;
+  I, Target, LFO, Env, N, Interpolated, Output, Octave, FN, Triangle: Integer;
   V: POPL4Voice;
-  Control: Byte;
-  Next: TOPL4Voice;
+  Control, Pan: Byte;
+  Next: TOPL4VOice;
   Step, Phase: Cardinal;
 begin
   FMLeft := 0;
@@ -501,7 +516,7 @@ begin
   Left := Left / 262144 * MixLevel[FRegisters[$F9] and 7] + FMLeft / 32768 * MixLevel[FRegisters[$F8] and 7] * 0.5;
   Right := Right / 262144 * MixLevel[(FRegisters[$F9] shr 3) and 7] + FMRight / 32768 * MixLevel[(FRegisters[$F8] shr 3) and 7] * 0.5;
   FEnvelopeClock := Cardinal((UInt64(FEnvelopeClock) + 1) and $FFFFFFFF);
-  for I := 0 to 23 do
+  for  I := 0 to 23 do
     EnvelopeTick(I);
 end;
 
@@ -511,8 +526,7 @@ begin
 end;
 
 function TOPL4.ActiveVoices: Integer;
-var
-  V: TOPL4Voice;
+var V: TOPL4Voice;
 begin
   Result := 0;
   for V in FVoices do
@@ -521,8 +535,7 @@ begin
 end;
 
 procedure TOPL4.SerializeState(State: TStateArchive);
-var
-  V: TOPL4Voice;
+var V: TOPL4Voice;
 begin
   FFM.SerializeState(State);
   State.Field(FRegisters, SizeOf(FRegisters));
@@ -546,3 +559,4 @@ begin
 end;
 
 end.
+

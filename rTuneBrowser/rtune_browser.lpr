@@ -6,9 +6,10 @@ uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   {$IFDEF WINDOWS}Windows,{$ENDIF}
   Classes, SysUtils, CustApp, Math, Dynlibs, font_tool,
-  raylib, raymath, RetroSpectrumView,
+  raylib, raymath,
   RetroTune.Decoder,
   RetroTune.Player,
+  RetroSpectrumView,
   RetroTune.Spectrum,
   RetroTune.Decoder.AHX,
   RetroTune.Decoder.AYDumps,
@@ -31,9 +32,13 @@ uses
   RetroTune.Decoder.TRDOS,
   RetroTune.Decoder.TurboFM,
   RetroTune.Decoder.XM,
+   RetroTune.Decoder.XGM,
   RetroTune.Decoder.ZXTrackers,
   RetroTune.Decoder.MIDI,
-  RetroTune.Decoder.Furnace, shaders;
+  RetroTune.Decoder.Furnace,
+  RetroTune.Decoder.MoonBlaster,
+  RetroTune.Decoder.MoonBlasterWave,
+   shaders;
 
 const
   AppTitle = 'RetroTune Browser (Raylib + Shader Viz)';

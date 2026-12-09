@@ -6,7 +6,7 @@ interface
 
 uses
   SysUtils, Math, Generics.Collections,
-  Generics.Defaults, RetroTune.Decoder, RetroTune.Binary, MD.Sound,
+  Generics.Defaults, RetroTune.Decoder, RetroTune.Binary, MD.Sound, HW.Sound.YM2612,
   Core.AudioFilter;
 
 type

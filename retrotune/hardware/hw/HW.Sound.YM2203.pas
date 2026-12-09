@@ -1,11 +1,17 @@
 ﻿unit HW.Sound.YM2203;
 
 {$mode delphi}{$H+}{$pointermath on}
-
+{
 interface
 
 uses FPC.Compat,
-  SysUtils, MD.Sound, HW.Sound.YM2149, Core.AudioFilter, Core.Snapshots;
+  SysUtils, HW.Sound.YamahaFM, HW.Sound.YM2149, Core.AudioFilter, Core.Snapshots;
+}
+interface
+
+uses
+   SysUtils, HW.Sound.YamahaFM, HW.Sound.YM2612, HW.Sound.YM2149,
+  Core.AudioFilter, Core.Snapshots;
 
 type
   // OPN FM operators are shared with the existing OPN2 core. YM2203 runs
@@ -60,9 +66,7 @@ begin
 end;
 
 constructor TYM2203.Create(Clock, SampleRate: Integer);
-
-var
-  C: Integer;
+var c: integer;
 begin
   inherited Create;
   if (Clock < 1000000) or (Clock > 8000000) or
@@ -86,9 +90,7 @@ begin
 end;
 
 procedure TYM2203.Reset;
-
-var
-  C: Integer;
+var c: Integer;
 begin
   FPrescaler := 2;
   SelectPrescaler;
@@ -104,7 +106,7 @@ begin
   end;
   FSSG.Reset;
   FSSG.WriteRegister(7, $3F);
-  for C := 8 to 10 do
+  for  C := 8 to 10 do
     FSSG.WriteRegister(C, 0);
   FillChar(FRegisters, SizeOf(FRegisters), 0);
   FPhase := 0;
@@ -192,6 +194,9 @@ const
   Carriers: array[0..7] of Byte = (8, 8, 8, 8, 10, 14, 14, 15);
 var
   Values: array[0..3] of Integer;
+  C, Feedback, Op, Modulation, Source: Integer;
+  Divisor: Byte;
+  Algorithm: Word;
 
   function Signed14(Value: Cardinal): Integer;
   begin
@@ -203,18 +208,9 @@ var
     Result := Cardinal((Int64(Value) + 4294967296) and $FFFFFFFF);
   end;
 
-
-var
-  C: Integer;
-  Op: Integer;
-  Source: Integer;
-  Feedback: Integer;
-  Divisor: Byte;
-  Algorithm: Word;
-  Modulation: Integer;
 begin
   Result := 0;
-  for C := 0 to 2 do
+  for  C := 0 to 2 do
   begin
     Feedback := 0;
     Divisor := FFM.State.Channels[C].State.FeedbackDivisor;
@@ -222,14 +218,14 @@ begin
     begin
       Feedback := Signed14(FFM.State.Channels[C].State.Operator1PreviousSamples[0]) +
         Signed14(FFM.State.Channels[C].State.Operator1PreviousSamples[1]);
-      Feedback := Floor(Feedback / FPCDouble(Integer(1) shl Divisor));
+      Feedback := Floor(Feedback / Double(Integer(1) shl Divisor));
     end;
     Values[0] := Signed14(FMOperatorProcess(FFM.State.Channels[C].State.Operators[0], 0, 0, Bits(Feedback)));
     Algorithm := FFM.State.Channels[C].State.Algorithm;
     for Op := 1 to 3 do
     begin
       Modulation := 0;
-      for Source := 0 to Op - 1 do
+      for  Source := 0 to Op - 1 do
         if (Routing[Algorithm, Op] and (1 shl Source)) <> 0 then
           Inc(Modulation, Values[Source]);
       Values[Op] := Signed14(FMOperatorProcess(FFM.State.Channels[C].State.Operators[Op], 0, 0, Bits(Modulation)));
@@ -245,11 +241,7 @@ begin
 end;
 
 procedure TYM2203.ClockTimers(Ticks: Integer; TimerMask: Byte);
-
-var
-  Tick: Integer;
-  Timer: Integer;
-  Op: Integer;
+var Tick, Timer, Op: Integer;
 begin
   for Tick := 1 to Ticks do
   begin
@@ -275,7 +267,7 @@ end;
 
 procedure TYM2203.SampleParts(out FM: Integer; out SSGLeft, SSGRight: SmallInt; AdvanceTimers: Boolean);
 begin
-  FPhase := FPhase + FClock / (FPCDouble(FDivider) * FSampleRate);
+  FPhase := FPhase + FClock / (Double(FDivider) * FSampleRate);
   while FPhase >= 1 do
   begin
     FPhase := FPhase - 1;
