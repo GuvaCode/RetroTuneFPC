@@ -33,6 +33,7 @@ uses
   RetroTune.Decoder.TurboFM,
   RetroTune.Decoder.XM,
    RetroTune.Decoder.XGM,
+   Retrotune.Decoder.Atari,
   RetroTune.Decoder.ZXTrackers,
   RetroTune.Decoder.MIDI,
   RetroTune.Decoder.Furnace,

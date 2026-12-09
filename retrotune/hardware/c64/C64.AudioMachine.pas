@@ -3,7 +3,7 @@
 interface
 
 uses
-  SysUtils, C64.CPU, HW.Sound.SID;
+  SysUtils, HW.MOS6510, HW.Sound.SID;
 
 type
   TC64AudioMachine = class
@@ -28,7 +28,6 @@ type
     destructor Destroy; override;
     procedure Start(Init, Play: Word; Track: Byte; CIA: Boolean);
     procedure Sample(out Left, Right: SmallInt);
-
   end;
 
 implementation
@@ -37,7 +36,7 @@ uses
   Math;
 
 constructor TC64AudioMachine.Create(Clock: Integer; const Bases: array of Word; const Models: array of TSIDModel);
-var i: integer;
+var i: Integer;
 begin
   inherited Create;
   if (Clock < 500000) or (Clock > 2000000) or (Length(Bases) < 1) or (Length(Bases) > 3) or (Length(Bases) <> Length(Models)) then
@@ -47,7 +46,7 @@ begin
   FChipCount := Length(Bases);
   FCPU := TCPU6510.Create;
   FCPU.Connect(ReadMemory, WriteMemory);
-  for  i := 0 to FChipCount - 1 do
+  for i := 0 to FChipCount - 1 do
   begin
     FBases[i] := Bases[i];
     FChips[i] := TSID.Create(Models[i], Clock);
@@ -55,9 +54,9 @@ begin
 end;
 
 destructor TC64AudioMachine.Destroy;
-var i: integer;
+var i: Integer;
 begin
-  for  i := 0 to 2 do
+  for i := 0 to 2 do
     FChips[i].Free;
   FCPU.Free;
   inherited;
@@ -69,7 +68,7 @@ begin
 end;
 
 function TC64AudioMachine.IOEnabled: Boolean;
-var port: byte;
+var Port: Byte;
 begin
   Port := PortValue;
   Result := ((Port and 3) <> 0) and ((Port and 4) <> 0);
@@ -78,8 +77,7 @@ end;
 function TC64AudioMachine.ReadMemory(Address: Word): Byte;
 const
   Epilogue: array[0..5] of Byte = ($68, $A8, $68, $AA, $68, $40);
-  var
-    i: integer;
+var i: Integer;
 begin
   if Address = 1 then
     Exit(PortValue);
@@ -95,7 +93,7 @@ begin
 
   if IOEnabled and (Address >= $D000) and (Address <= $DFFF) then
   begin
-    for  i := FChipCount - 1 downto 1 do
+    for i := FChipCount - 1 downto 1 do
       if (Address >= FBases[i]) and (Integer(Address) < Integer(FBases[i]) + 32) then
         Exit(FChips[i].ReadRegister(Address - FBases[i]));
 
@@ -123,11 +121,11 @@ begin
 end;
 
 procedure TC64AudioMachine.WriteMemory(Address: Word; Value: Byte);
-var i, Timer: integer;
+var i, Timer: Integer;
 begin
   if IOEnabled and (Address >= $D000) and (Address <= $DFFF) then
   begin
-    for  i := FChipCount - 1 downto 1 do
+    for i := FChipCount - 1 downto 1 do
       if (Address >= FBases[i]) and (Integer(Address) < Integer(FBases[i]) + 32) then
       begin
         FChips[i].WriteRegister(Address - FBases[i], Value);
@@ -182,7 +180,7 @@ begin
 end;
 
 procedure TC64AudioMachine.Start(Init, Play: Word; Track: Byte; CIA: Boolean);
-var i: integer;
+var i: Integer;
 begin
   FillChar(FIO, SizeOf(FIO), 0);
   RAM[0] := $2F;
@@ -230,7 +228,7 @@ begin
 end;
 
 procedure TC64AudioMachine.Tick;
-var i, Vector: integer;
+var i, Vector: Integer;
 begin
   if FActive then
   begin
@@ -245,7 +243,7 @@ begin
     if (FCPU.Pc = $FFFF) and (FCPU.CyclesRemaining = 0) then
       FActive := False;
   end;
-  for  i := 0 to FChipCount - 1 do
+  for i := 0 to FChipCount - 1 do
     FChips[i].Clock;
   Inc(FCycle);
   if FClock = 985248 then
@@ -278,10 +276,9 @@ begin
 end;
 
 procedure TC64AudioMachine.Sample(out Left, Right: SmallInt);
-var L, R: Integer;
-var i: integer;
-    Count: Int64;
-    Center: SmallInt;
+var Count: Int64;
+var L, R, i: Integer;
+var Center: SmallInt;
 begin
   FPhase := FPhase + FClock / 44100.0;
   Count := Trunc(FPhase);

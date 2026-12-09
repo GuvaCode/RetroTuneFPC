@@ -3,7 +3,7 @@
 interface
 
 uses
-  SysUtils;
+  SysUtils, Classes;
 
 procedure RequireBytes(const Data: TBytes; Offset, Count: Integer);
 
@@ -14,6 +14,8 @@ function LE32(const Data: TBytes; Offset: Integer): Cardinal;
 function TextField(const Data: TBytes; Offset, Count: Integer): string;
 
 procedure ValidateRender(Available, Frames, Channels: Integer);
+
+function ReadAudioFile(const Path: string; MaxBytes: Int64): TBytes;
 
 implementation
 
@@ -69,6 +71,21 @@ procedure ValidateRender(Available, Frames, Channels: Integer);
 begin
   if (Frames < 0) or (Frames > 4096) or (Channels < 1) or (Frames > Available div Channels) then
     raise EArgumentOutOfRangeException.Create('Invalid PCM frame count (maximum 4096)');
+end;
+
+function ReadAudioFile(const Path: string; MaxBytes: Int64): TBytes;
+var Input: TFileStream;
+begin
+  Input := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
+  try
+    if (Input.Size > MaxBytes) or (Input.Size > High(Integer)) then
+      raise EArgumentException.Create('Audio file exceeds its size limit');
+    SetLength(Result, Integer(Input.Size));
+    if Length(Result) > 0 then
+      Input.ReadBuffer(Result[0], Length(Result));
+  finally
+    Input.Free;
+  end;
 end;
 
 end.

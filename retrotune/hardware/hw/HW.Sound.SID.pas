@@ -74,7 +74,8 @@ begin
 end;
 
 procedure TSID.SerializeState(const Field: TSIDStateField; Loading: Boolean);
-var Model: Integer; V: TSidVoice;
+var Model, Voice: Integer;
+    V: TSidVoice;
 begin
   Model := Ord(FModel);
   Field(Model, SizeOf(Model));
@@ -105,7 +106,14 @@ begin
       (V.ExpCounter > 30) or not (V.ExpPeriod in [1, 2, 4, 8, 16, 30]) then
       raise EReadError.Create('Invalid SID voice state');
   if Loading then
+  begin
     FModel := TSIDModel(Model);
+    // Older builds could advance an attack past the zero latch. Let any
+    // such saved nonzero envelope continue from its current level.
+    for Voice := 0 to High(FVoices) do
+      if FVoices[Voice].Envelope <> 0 then
+        FVoices[Voice].HoldZero := False;
+  end;
 end;
 
 procedure TSID.Reset;
@@ -132,8 +140,7 @@ begin
 end;
 
 procedure TSID.WriteRegister(RegisterID, Value: Byte);
-var Old, V: Byte;
-    Gate: Boolean;
+var Old, V: Byte;  Gate: Boolean;
 begin
   RegisterID := RegisterID and 31;
   FBus := Value;
@@ -144,8 +151,8 @@ begin
   FRegisters[RegisterID] := Value;
   if (RegisterID < 21) and (RegisterID mod 7 = 4) then
   begin
-     V := RegisterID div 7;
-     Gate := (Value and 1) <> 0;
+    V := RegisterID div 7;
+    Gate := (Value and 1) <> 0;
     if Gate <> FVoices[V].Gate then
     begin
       FVoices[V].Gate := Gate;
@@ -180,13 +187,12 @@ begin
 end;
 
 procedure TSID.EnvelopeClock(Voice: Integer);
-var
-  V: TSidVOice;
-  Base, Rate: Integer;
+var V: TSidVoice;
+    Base, Rate: Integer;
 begin
   V := FVoices[Voice];
   Base := Voice * 7;
-
+  //var Rate: Integer;
   case V.State of
     0:
       Rate := FRegisters[Base + 5] shr 4;
@@ -200,6 +206,13 @@ begin
     V.RateCounter := 1;
   if V.RateCounter = Rates[Rate] then
   begin
+    // Once the envelope reaches zero, both directions stop until a new
+    // GATE edge starts the attack. The rate counter keeps running.
+    if V.HoldZero then
+    begin
+      FVoices[Voice].RateCounter := 0;
+      Exit;
+    end;
     V.RateCounter := 0;
     if V.State = 0 then
     begin
@@ -214,7 +227,7 @@ begin
       if V.ExpCounter >= V.ExpPeriod then
       begin
         V.ExpCounter := 0;
-        if not V.HoldZero and ((V.State = 2) or (V.Envelope <> (FRegisters[Base + 6] shr 4) * 17)) then
+        if (V.State = 2) or (V.Envelope <> (FRegisters[Base + 6] shr 4) * 17) then
           V.Envelope := (V.Envelope + 255) and 255;
       end;
     end;
@@ -242,16 +255,16 @@ begin
 end;
 
 procedure TSID.Clock;
-var V, Source: Integer;
-    Old: Cardinal;
-  //  : Byte;
-    Offset, Volume, Value: Double;
 var
   Rising: array[0..2] of Boolean;
+  V, Source: Integer;
+  Old: Cardinal;
+  Volume: Double;
+  Offset, Value: Double;
 begin
-  for  V := 0 to 2 do
+  for V := 0 to 2 do
   begin
-     Old := FVoices[V].Phase;
+    Old := FVoices[V].Phase;
     if (FRegisters[V * 7 + 4] and 8) = 0 then
       FVoices[V].Phase := (UInt64(Old) + Cardinal(FRegisters[V * 7]) + Cardinal(FRegisters[V * 7 + 1]) * 256) and $FFFFFF;
     Rising[V] := ((Old and $800000) = 0) and ((FVoices[V].Phase and $800000) <> 0);
@@ -260,7 +273,7 @@ begin
     EnvelopeClock(V);
   end;
 
-  for  V := 0 to 2 do
+  for V := 0 to 2 do
   begin
     Source := (V + 2) mod 3;
     if Rising[Source] and ((FRegisters[V * 7 + 4] and 2) <> 0) and
@@ -328,7 +341,7 @@ begin
 
   if (Control and $80) <> 0 then
   begin
-     N := FVoices[Voice].Noise;
+    N := FVoices[Voice].Noise;
     Noise := ((N shr 11) and $800) or ((N shr 10) and $400) or ((N shr 7) and $200) or
       ((N shr 5) and $100) or ((N shr 4) and $80) or ((N shr 1) and $40) or ((N shl 1) and $20) or ((N shl 2) and $10);
     Result := Result and Noise;
@@ -341,26 +354,26 @@ var Direct, Routed, Volume, DAC, Cutoff, Coefficient, Damping, High, Filtered: D
 begin
   if FCount = 0 then
     Clock;
-   Direct := FDirectSum / FCount;
-   Routed := FRoutedSum / FCount;
-   Volume := FVolumeSum / FCount;
-   DAC := FDACSum / FCount;
+  Direct := FDirectSum / FCount;
+  Routed := FRoutedSum / FCount;
+  Volume := FVolumeSum / FCount;
+  DAC := FDACSum / FCount;
   FDirectSum := 0;
   FRoutedSum := 0;
   FVolumeSum := 0;
   FDACSum := 0;
   FCount := 0;
-   Cutoff := (Integer(FRegisters[21] and 7) + Integer(FRegisters[22]) * 8) / 2047.0;
+  Cutoff := (Integer(FRegisters[21] and 7) + Integer(FRegisters[22]) * 8) / 2047.0;
   if FModel = MOS6581 then
     Cutoff := 30 + 12000 * Sqr(Cutoff)
   else
     Cutoff := 30 + 12500 * Cutoff;
-   Coefficient := 2 * Sin(Pi * Min(Cutoff, FSampleRate * 0.4) / (FSampleRate * 2));
-   Damping := 1.45 - (FRegisters[23] shr 4) * 0.055;
+  Coefficient := 2 * Sin(Pi * Min(Cutoff, FSampleRate * 0.4) / (FSampleRate * 2));
+  Damping := 1.45 - (FRegisters[23] shr 4) * 0.055;
 
   // Stable state-variable approximation; model-specific analog calibration is future work.
-
-  for  Step := 1 to 2 do
+  // var High: Double;
+  for Step := 1 to 2 do
   begin
     High := Routed - FLow - Damping * FBand;
     FBand := FBand + Coefficient * High;
@@ -377,4 +390,3 @@ begin
 end;
 
 end.
-
