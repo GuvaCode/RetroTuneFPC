@@ -2,11 +2,17 @@
 {$mode Delphi}{$H+}
 interface
 
+uses
+  SysUtils, RetroTune.Decoder, RetroTune.Binary;
+
+function OpenTTT(const Data: TBytes): ITuneDecoder;
+
+function OpenA26(const Data: TBytes): ITuneDecoder;
+
 implementation
 
 uses
-  SysUtils, RetroTune.Decoder, RetroTune.Binary, RetroTune.TIATracker,
-  HW.Sound.TIA, A2600.AudioMachine;
+   RetroTune.TIATracker, HW.Sound.TIA, A2600.AudioMachine;
 
 type
   TTIADecoder = class(TInterfacedObject, ITuneDecoder)
@@ -22,9 +28,10 @@ type
     function GetInfo: TTuneInfo;
     procedure SelectTrack(Index: Integer);
     function Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+    function SeekTo(Seconds: Double): Double;
   end;
 
-constructor TTIADecoder.Create(const Data: TBytes; IsROM: Boolean);
+constructor ttiadecoder.create(const data: tbytes; isrom: boolean);
 var Clock: Double;
 begin
   inherited Create;
@@ -46,7 +53,7 @@ begin
     FInfo.Artist := FTrack.Artist;
     FInfo.TrackDurations := [Length(FTrack.Frames) / Double(FTrack.Rate)];
     FInfo.Details := 'TIATracker / TIA, two voices, ' + IntToStr(FTrack.Rate) + ' Hz';
-     Clock := 1182298.0;
+    Clock := 1182298.0;
     if FTrack.Rate = 60 then
       Clock := 1193191.666666667;
     FSound := TTIASound.Create(Clock);
@@ -54,19 +61,19 @@ begin
   SelectTrack(0);
 end;
 
-destructor TTIADecoder.Destroy;
+destructor ttiadecoder.destroy;
 begin
   FMachine.Free;
   FSound.Free;
   inherited;
 end;
 
-function TTIADecoder.GetInfo: TTuneInfo;
+function ttiadecoder.getinfo: ttuneinfo;
 begin
   Result := FInfo;
 end;
 
-procedure TTIADecoder.SelectTrack(Index: Integer);
+procedure ttiadecoder.selecttrack(index: integer);
 begin
   if Index <> 0 then
     raise EArgumentOutOfRangeException.Create('TIA track');
@@ -78,7 +85,8 @@ begin
     FMachine.Reset;
 end;
 
-function TTIADecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+function ttiadecoder.render(var samples: array of smallint; frames: integer
+  ): integer;
 var I: Integer;
 begin
   ValidateRender(Length(Samples), Frames, 2);
@@ -93,7 +101,7 @@ begin
       begin
         if FTick = Length(FTrack.Frames) then
           Break;
-        for  I := 0 to 5 do
+        for I := 0 to 5 do
           FSound.WriteRegister($15 + I, FTrack.Frames[FTick][I]);
         Inc(FTick);
         FRemaining := 44100 div FTrack.Rate;
@@ -103,6 +111,11 @@ begin
     end;
     Inc(Result);
   end;
+end;
+
+function ttiadecoder.seekto(seconds: double): double;
+begin
+  Result := DefaultSeekTo(Self, Seconds);
 end;
 
 function OpenTTT(const Data: TBytes): ITuneDecoder;

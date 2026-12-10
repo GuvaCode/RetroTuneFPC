@@ -39,7 +39,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/at5200;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/trackers/amiga"/>
+      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/at5200;../retrotune/hardware/at2600;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/trackers/amiga"/>
       <UnitOutputDirectory Value="../temp/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>

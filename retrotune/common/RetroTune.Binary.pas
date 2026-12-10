@@ -9,6 +9,9 @@ procedure RequireBytes(const Data: TBytes; Offset, Count: Integer);
 
 function LE16(const Data: TBytes; Offset: Integer): Word;
 
+function BE16(const D: TBytes; At: Integer): Word;
+
+
 function LE32(const Data: TBytes; Offset: Integer): Cardinal;
 
 function TextField(const Data: TBytes; Offset, Count: Integer): string;
@@ -29,6 +32,11 @@ function LE16(const Data: TBytes; Offset: Integer): Word;
 begin
   RequireBytes(Data, Offset, 2);
   Result := Data[Offset] or (Word(Data[Offset + 1]) shl 8);
+end;
+
+function BE16(const D: TBytes; At: Integer): Word;
+begin
+    Result := (Word(D[At]) shl 8) or D[At + 1];
 end;
 
 function LE32(const Data: TBytes; Offset: Integer): Cardinal;

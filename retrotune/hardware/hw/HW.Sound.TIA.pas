@@ -58,7 +58,7 @@ var C: Integer;
 begin
   FillChar(FVoices, SizeOf(FVoices), 0);
   FPhase := 0;
-  for  C := 0 to 1 do
+  for C := 0 to 1 do
   begin
     FOutput[C] := 0;
     FDC[C].Reset;
@@ -106,7 +106,7 @@ var C, Mode: Integer;
 begin
   // The four-bit pulse network and five-bit noise network are coupled.
   // Keep their two clock phases separate, including the divider's enable latch.
-  for C := 0 to 1 do
+  for  C := 0 to 1 do
   begin
     S := FVoices[C];
     Mode := S.Control and 3;

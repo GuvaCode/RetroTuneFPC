@@ -4,7 +4,7 @@
 
 interface
 
-uses FPC.Compat;
+uses FPC.Compat, SysUtils;
 
 {$SCOPEDENUMS ON}
 
@@ -165,6 +165,37 @@ type
     function IsPaused: Boolean;
   end;
 
+  // Read a bounded byte range without invoking the guest bus or its devices.
+  function ReadAchievementMemoryBlock(Address: Cardinal; Buffer: PByte; Count: Cardinal; Memory: PByte; Size: Cardinal; ByteXor: Cardinal = 0): Cardinal; overload;
+
+  function ReadAchievementMemoryBlock(Address: Cardinal; Buffer: PByte; Count: Cardinal; const Memory: TBytes): Cardinal; overload;
+
+
 implementation
+
+function ReadAchievementMemoryBlock(Address: Cardinal; Buffer: PByte; Count: Cardinal; Memory: PByte; Size, ByteXor: Cardinal): Cardinal;
+var I, Index: Cardinal;
+begin
+  if (Address >= Size) or (Buffer = nil) or (Memory = nil) or (Count = 0) then
+    Exit(0);
+  Result := Size - Address;
+  if Count < Result then
+    Result := Count;
+  if ByteXor = 0 then
+    Move((Memory + Address)^, Buffer^, Result)
+  else
+    for I := 0 to Result - 1 do
+    begin
+      Index := (Address + I) xor ByteXor;
+      if Index >= Size then
+        Exit(I);
+      Buffer[I] := Memory[Index];
+    end;
+end;
+
+function ReadAchievementMemoryBlock(Address: Cardinal; Buffer: PByte; Count: Cardinal; const Memory: TBytes): Cardinal;
+begin
+  Result := ReadAchievementMemoryBlock(Address, Buffer, Count, Pointer(Memory), Length(Memory));
+end;
 
 end.

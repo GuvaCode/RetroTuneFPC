@@ -174,12 +174,12 @@ uses
   RetroTune.Decoder.SPC,
   RetroTune.Decoder.TRDOS,
   RetroTune.Decoder.TurboFM,
+  Retrotune.Decoder.Atari,
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
-  RetroTune.Decoder.S3M,
+  //RetroTune.Decoder.S3M,  Not realise
   RetroTune.Decoder.XM,
   RetroTune.Decoder.ZXTrackers, //+
- // RetroTune.Decoder.TIA, /// To-DO
   RetroTune.Decoder.MIDI,
   RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
