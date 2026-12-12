@@ -34,12 +34,12 @@ uses
   RetroTune.Decoder.XM,
   RetroTune.Decoder.XGM,
   Retrotune.Decoder.Atari,
-  RetroTune.Decoder.TIA,
   RetroTune.Decoder.ZXTrackers,
   RetroTune.Decoder.MIDI,
   RetroTune.Decoder.Furnace,
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
+  RetroTune.Decoder.WAV,
    shaders;
 
 const
@@ -99,7 +99,7 @@ type
     iResolution: TVector3;
     currentTime: Single;
     CurrentShaderIndex: Integer;
-
+    ShowShader: Boolean;
     SpectrumView: TRetroSpectrumView;
 
   protected
@@ -163,7 +163,7 @@ begin
   LoopEnabled := True;
   PlayerError := '';
   CurrentShaderIndex := 0;
-
+  ShowShader := true;
   FillChar(smoothedSpectrum, SizeOf(smoothedSpectrum), 0);
 
   fftImage.data    := GetMem(TuneSpectrumBands * 4);
@@ -299,6 +299,7 @@ begin
       SetShaderValue(shader, iTimeLocation, @currentTime, SHADER_UNIFORM_FLOAT);
 
     BeginDrawing();
+      if ShowShader then
       DrawBackgroundShader;
       DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.65));
 
@@ -895,7 +896,7 @@ begin
   end;
 
   if IsKeyPressed(KEY_F) then ToggleFullscreen;
-
+  if IsKeyPressed(KEY_ZERO) then ShowShader := not ShowShader;
   if PlayerVisible then
   begin
     if IsKeyPressed(KEY_BACKSPACE) then

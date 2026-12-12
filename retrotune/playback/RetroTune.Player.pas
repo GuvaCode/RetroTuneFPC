@@ -376,7 +376,7 @@ begin
       Audio := FAudioFactory(AudioFormat)
     else
       Audio := TPCMAudio.Create(AudioFormat);
-
+    //  Audio := TPCMAudio.Create(AudioFormat, TPCMAudioBackendKind.DirectSound);
 
 
     //if (Audio.Error <> '') or not Audio.QueueState.DeviceOpen then

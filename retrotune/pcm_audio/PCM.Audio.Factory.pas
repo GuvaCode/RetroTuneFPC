@@ -1,54 +1,135 @@
 ﻿unit PCM.Audio.Factory;
-
+{$mode Delphi}{$H+}
 interface
 
 uses
   PCM.Audio.Backend;
 
-function CreatePlatformPCMAudioBackend(const Format: TPCMAudioFormat): IPCMAudioBackend;
+// Backends implemented on this platform, regardless of library/device availability.
+function SupportedPCMAudioBackends: TPCMAudioBackendKinds;
+
+function CreatePCMAudioBackend(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage = TPCMAudioUsage.Game): IPCMAudioBackend; overload;
+
+function CreatePCMAudioBackend(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage; out Active: TPCMAudioBackendKind; out SelectionError: string): IPCMAudioBackend; overload;
+
+function CreatePlatformPCMAudioBackend(const Format: TPCMAudioFormat): IPCMAudioBackend; overload;
+
+function CreatePlatformPCMAudioBackend(const Format: TPCMAudioFormat; Usage: TPCMAudioUsage): IPCMAudioBackend; overload;
+
+function PlatformSupportsAudioDeviceSelection: Boolean;
+
+function ListPlatformAudioDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
 
 implementation
 
-// Add platform units and their constructors here as implementations become
-// available. PCM_AUDIO_NULL also allows testing the portable path on Windows.
 uses
-  {$IF Defined(MSWINDOWS) and not Defined(PCM_AUDIO_NULL) and not Defined(PCM_AUDIO_RAYLIB)}
-  PCM.Audio.Windows.MMSystem;
-  {$ELSEIF Defined(PCM_AUDIO_RAYLIB)}
-  PCM.Audio.Raylib;
-  {$ELSEIF Defined(ANDROID) and not Defined(PCM_AUDIO_NULL)}
-  PCM.Audio.Android.AudioTrack;
-  {$ELSEIF Defined(LINUX) and not Defined(ANDROID) and not Defined(PCM_AUDIO_NULL) and not Defined(PCM_AUDIO_RAYLIB)}
-  PCM.Audio.Linux.Alsa;
-  {$ELSEIF Defined(PCM_AUDIO_RAYLIB)}
-  PCM.Audio.Raylib;
-  {$ELSEIF (Defined(MACOS) or Defined(IOS)) and not Defined(PCM_AUDIO_NULL)}
-  PCM.Audio.Apple.AudioQueue;
-  {$ELSE}
-  PCM.Audio.Null;
-  {$ENDIF}
+  TypInfo, PCM.Audio.Null, PCM.Audio.Platform;
+
+function SupportedPCMAudioBackends: TPCMAudioBackendKinds;
+var Backend: TPCMAudioBackendClass;
+begin
+  Result := [TPCMAudioBackendKind.Null];
+  for Backend in PlatformAudioBackends do
+    Include(Result, Backend.BackendKind);
+end;
+
+function PlatformSupportsAudioDeviceSelection: Boolean;
+var Backend: TPCMAudioBackendClass;
+begin
+  for Backend in PlatformAudioBackends do
+    if Backend.SupportsDeviceSelection then
+      Exit(True);
+  Result := False;
+end;
+
+function ListPlatformAudioDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
+var Backend: TPCMAudioBackendClass;
+begin
+  Result := nil;
+  for Backend in PlatformAudioBackends do
+    Result := Result + Backend.ListDevices(Kind);
+end;
+
+function SelectBackend(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage; const EndpointId: string; out Active: TPCMAudioBackendKind; out SelectionError: string): IPCMAudioBackend;
+var
+  Backends: array[TPCMAudioBackendKind] of TPCMAudioBackendClass;
+  Candidate: TPCMAudioBackendKind;
+  Choices: TPCMAudioBackendKinds;
+  Backend: TPCMAudioBackendClass;
+
+  function TryOpen(BackendKind: TPCMAudioBackendKind; const Device: string; out Backend: IPCMAudioBackend): Boolean;
+  begin
+    Backend := Backends[BackendKind].CreatePlayback(Format, Usage, Device);
+    Result := Backend.QueueState.DeviceOpen and (Backend.Error = '');
+    if Result then
+    begin
+      Active := BackendKind;
+      SelectionError := '';
+    end
+    else
+    begin
+      SelectionError := Backend.Error;
+      Backend := nil;
+    end;
+  end;
+
+begin
+  Format.Validate;
+  Active := TPCMAudioBackendKind.Null;
+  SelectionError := '';
+  Choices := [];
+  for Backend in PlatformAudioBackends do
+  begin
+    Candidate := Backend.BackendKind;
+    if (Kind = TPCMAudioBackendKind.Auto) or (Kind = Candidate) then
+    begin
+      Include(Choices, Candidate);
+      Backends[Candidate] := Backend;
+    end;
+  end;
+
+  if EndpointId <> '' then
+    for Candidate in Choices do
+      if Backends[Candidate].MatchesEndpoint(EndpointId) then
+      begin
+        if TryOpen(Candidate, EndpointId, Result) then
+          Exit;
+        Break; // The preferred endpoint disappeared. Try the defaults.
+      end;
+
+  for Candidate in Choices do
+    if TryOpen(Candidate, '', Result) then
+      Exit;
+  if (SelectionError = '') and (Kind <> TPCMAudioBackendKind.Null) then
+    if Kind = TPCMAudioBackendKind.Auto then
+      SelectionError := 'No native audio backend is available'
+    else
+      SelectionError := 'Audio backend unavailable: ' +
+        GetEnumName(TypeInfo(TPCMAudioBackendKind), Ord(Kind));
+  Result := TPCMAudioBackendNull.Create(Format);
+end;
+
+function CreatePCMAudioBackend(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage; out Active: TPCMAudioBackendKind; out SelectionError: string): IPCMAudioBackend;
+begin
+  Result := CreatePlatformAudioPlayback(Format, Kind, Usage, SelectBackend, Active, SelectionError);
+end;
+
+function CreatePCMAudioBackend(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage): IPCMAudioBackend;
+var
+  Active: TPCMAudioBackendKind;
+  SelectionError: string;
+begin
+  Result := CreatePCMAudioBackend(Format, Kind, Usage, Active, SelectionError);
+end;
 
 function CreatePlatformPCMAudioBackend(const Format: TPCMAudioFormat): IPCMAudioBackend;
 begin
-  Format.Validate;
-  {$IF Defined(PCM_AUDIO_NULL)}
-  Result := TPCMAudioBackendNull.Create(Format);
-  {$ELSEIF Defined(MSWINDOWS) and not Defined(PCM_AUDIO_RAYLIB)}
-  Result := TPCMAudioBackendWindows.Create(Format);
-  {$ELSEIF Defined(MSWINDOWS) and Defined(PCM_AUDIO_RAYLIB)}
-  Result := TPCMAudioBackendRaylib.Create(Format);
+  Result := CreatePlatformPCMAudioBackend(Format, TPCMAudioUsage.Game);
+end;
 
-  {$ELSEIF Defined(ANDROID)}
-  Result := TPCMAudioBackendAndroid.Create(Format);
-  {$ELSEIF Defined(LINUX) and not Defined(ANDROID) and not Defined(PCM_AUDIO_RAYLIB)}
-  Result := TPCMAudioBackendLinux.Create(Format);
-  {$ELSEIF Defined(LINUX) and Defined(PCM_AUDIO_RAYLIB)}
-  Result := TPCMAudioBackendRaylib.Create(Format);
-  {$ELSEIF Defined(MACOS) or Defined(IOS)}
-  Result := TPCMAudioBackendApple.Create(Format);
-  {$ELSE}
-  Result := TPCMAudioBackendNull.Create('Audio output is not implemented for this platform');
-  {$ENDIF}
+function CreatePlatformPCMAudioBackend(const Format: TPCMAudioFormat; Usage: TPCMAudioUsage): IPCMAudioBackend;
+begin
+  Result := CreatePCMAudioBackend(Format, TPCMAudioBackendKind.Auto, Usage);
 end;
 
 end.

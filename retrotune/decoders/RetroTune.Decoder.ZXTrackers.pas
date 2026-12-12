@@ -277,6 +277,7 @@ initialization
   TTuneDecoders.RegisterFormat('.st1', 'Sound Tracker editor', OpenST1);
   TTuneDecoders.RegisterFormat('.st3', 'Sound Tracker 3 compilation', OpenST3);
   TTuneDecoders.RegisterFormat('.stc', 'Sound Tracker', OpenSTC);
+  TTuneDecoders.RegisterFormat('.zxs', 'Sound Tracker', OpenSTC);
   TTuneDecoders.RegisterFormat('.stp', 'Sound Tracker Pro', OpenSTP);
   TTuneDecoders.RegisterFormat('.s', 'Sound Tracker editor', OpenS);
 

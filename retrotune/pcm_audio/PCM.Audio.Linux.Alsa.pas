@@ -11,9 +11,11 @@ uses
 
 const
   ALSA_LIBRARY = 'libasound.so.2';
+  ALSA_ENDPOINT_PREFIX = 'alsa:';
 
 const
   SND_PCM_STREAM_PLAYBACK = 0;
+  SND_PCM_STREAM_CAPTURE = 1;
   SND_PCM_NONBLOCK = 1;
   SND_PCM_FORMAT_S16_LE = 2;
   SND_PCM_ACCESS_RW_INTERLEAVED = 3;
@@ -36,6 +38,7 @@ type
     AvailDelay: function(PCM: Pointer; out Avail, Delay: NativeInt): Integer; cdecl;
     AvailUpdate: function(PCM: Pointer): NativeInt; cdecl;
     WriteInterleaved: function(PCM, Buffer: Pointer; Frames: NativeUInt): NativeInt; cdecl;
+    ReadInterleaved: function(PCM, Buffer: Pointer; Frames: NativeUInt): NativeInt; cdecl;
     Prepare: function(PCM: Pointer): Integer; cdecl;
     Drop: function(PCM: Pointer): Integer; cdecl;
     State: function(PCM: Pointer): Integer; cdecl;
@@ -46,8 +49,10 @@ type
 
 function LoadAlsa(out Api: TAlsaApi; out Module: HMODULE; out Error: string): Boolean;
 
+function ListAlsaAudioDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
+
 type
-  TPCMAudioBackendLinux = class(TInterfacedObject, IPCMAudioBackend)
+  TPCMAudioBackendLinux = class(TPCMAudioBackendBase, IPCMAudioBackend)
   private
     FApi: TAlsaApi;
     FModule: HMODULE;
@@ -63,6 +68,12 @@ type
     function Recover(Code: Integer): Boolean;
     function ReadQueue(out Queued, Delay: NativeInt): Boolean;
   public
+    class function BackendKind: TPCMAudioBackendKind; override;
+    class function CreatePlayback(const Format: TPCMAudioFormat; Usage: TPCMAudioUsage; const EndpointId: string): IPCMAudioBackend; override;
+    class function SupportsDeviceSelection: Boolean; override;
+    class function ListDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>; override;
+    class function AcceptsPlaybackEndpoint: Boolean; override;
+    class function MatchesEndpoint(const EndpointId: string): Boolean; override;
     constructor Create(const AudioFormat: TPCMAudioFormat; const DeviceName: UTF8String = 'default'); overload;
     // Native boundary injection for deterministic tests; caller owns Api's library.
     constructor Create(const AudioFormat: TPCMAudioFormat; const Api: TAlsaApi; const DeviceName: UTF8String = 'default'); overload;
@@ -74,10 +85,12 @@ type
     function GetError: string;
   end;
 
+  procedure c_free(ptr: Pointer); cdecl; external 'c' name 'free';
+
 implementation
 
 uses
-  Math;
+  Math, BaseUnix;//, Posix.Stdlib;
 
 function TAlsaApi.Complete: Boolean;
 begin
@@ -113,6 +126,7 @@ begin
     @Api.AvailDelay := GetProcAddress(Module, 'snd_pcm_avail_delay');
     @Api.AvailUpdate := GetProcAddress(Module, 'snd_pcm_avail_update');
     @Api.WriteInterleaved := GetProcAddress(Module, 'snd_pcm_writei');
+    @Api.ReadInterleaved := GetProcAddress(Module, 'snd_pcm_readi');
     @Api.Prepare := GetProcAddress(Module, 'snd_pcm_prepare');
     @Api.Drop := GetProcAddress(Module, 'snd_pcm_drop');
     @Api.State := GetProcAddress(Module, 'snd_pcm_state');
@@ -127,6 +141,123 @@ begin
     end;
   end;
   Result := Module <> 0;
+end;
+
+function ListAlsaAudioDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
+begin
+  Result := TPCMAudioBackendLinux.ListDevices(Kind);
+end;
+
+class function TPCMAudioBackendLinux.ListDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
+var
+  GetHints: function(Card: Integer; InterfaceName: PAnsiChar; out Hints: PPointer): Integer; cdecl;
+  GetHint: function(Hint: Pointer; Key: PAnsiChar): PAnsiChar; cdecl;
+  FreeHints: function(Hints: PPointer): Integer; cdecl;
+  Module: TLibHandle;
+  Hints, Item: PPointer;
+  Hint: Pointer;
+  Direction, DeviceName: String;
+  Device, Existing: TAudioDevice;
+  Duplicate: Boolean;
+  LineBreak: SizeInt;
+
+  function ReadHint(Hint: Pointer; Key: PAnsiChar): string;
+  var Text: PAnsiChar;
+  begin
+    Text := GetHint(Hint, Key);
+    try
+      Result := string(UTF8String(Text));
+    finally
+      c_free(Text);
+    end;
+  end;
+
+begin
+  Result := nil;
+  Module := LoadLibrary(ALSA_LIBRARY);
+  if Module = 0 then
+    Exit;
+  try
+    @GetHints := GetProcAddress(Module, 'snd_device_name_hint');
+    @GetHint := GetProcAddress(Module, 'snd_device_name_get_hint');
+    @FreeHints := GetProcAddress(Module, 'snd_device_name_free_hint');
+    if not (Assigned(GetHints) and Assigned(GetHint) and Assigned(FreeHints)) then
+      Exit;
+    Hints := nil;
+    if GetHints(-1, 'pcm', Hints) < 0 then
+      Exit;
+    if Hints = nil then
+      Exit;
+    try
+      Item := Hints;
+      while Item^ <> nil do
+      begin
+        Hint := Item^;
+        Inc(Item);
+        Direction := ReadHint(Hint, 'IOID');
+        if ((Kind = TAudioDeviceKind.Playback) and (Direction = 'Input')) or
+          ((Kind = TAudioDeviceKind.Capture) and (Direction = 'Output')) then
+          Continue;
+        DeviceName := ReadHint(Hint, 'NAME');
+        if (DeviceName = '') or (DeviceName = 'null') or (DeviceName = 'default') or
+          (DeviceName = 'pulse') or (DeviceName = 'pipewire') then
+          Continue;
+        if DeviceName.StartsWith('hw:') then
+          DeviceName := 'plug' + DeviceName;
+
+        Device.EndpointId := ALSA_ENDPOINT_PREFIX + DeviceName;
+        Duplicate := False;
+        for Existing in Result do
+          if Existing.EndpointId = Device.EndpointId then
+          begin
+            Duplicate := True;
+            Break;
+          end;
+        if Duplicate then
+          Continue;
+        Device.Name := ReadHint(Hint, 'DESC');
+        LineBreak := Device.Name.IndexOf(#10);
+        if LineBreak >= 0 then
+          Device.Name := Device.Name.Substring(0, LineBreak);
+        Device.Name := Device.Name.Trim;
+        if Device.Name = '' then
+          Device.Name := DeviceName;
+        Device.Name := Device.Name + ' (ALSA)';
+        Result := Result + [Device];
+      end;
+    finally
+      FreeHints(Hints);
+    end;
+  finally
+    FreeLibrary(Module);
+  end;
+end;
+
+class function TPCMAudioBackendLinux.BackendKind: TPCMAudioBackendKind;
+begin
+  Result := TPCMAudioBackendKind.ALSA;
+end;
+
+class function TPCMAudioBackendLinux.CreatePlayback(const Format: TPCMAudioFormat; Usage: TPCMAudioUsage; const EndpointId: string): IPCMAudioBackend;
+begin
+  if MatchesEndpoint(EndpointId) then
+    Exit(TPCMAudioBackendLinux.Create(Format, UTF8String(EndpointId.Substring(Length(ALSA_ENDPOINT_PREFIX)))));
+  Result := TPCMAudioBackendLinux.Create(Format);
+end;
+
+class function TPCMAudioBackendLinux.SupportsDeviceSelection: Boolean;
+begin
+  Result := True;
+end;
+
+class function TPCMAudioBackendLinux.AcceptsPlaybackEndpoint: Boolean;
+begin
+  Result := True;
+end;
+
+class function TPCMAudioBackendLinux.MatchesEndpoint(const EndpointId: string): Boolean;
+begin
+  Result := EndpointId.StartsWith(ALSA_ENDPOINT_PREFIX);
 end;
 
 constructor TPCMAudioBackendLinux.Create(const AudioFormat: TPCMAudioFormat; const DeviceName: UTF8String);
@@ -253,6 +384,7 @@ function TPCMAudioBackendLinux.ReadQueue(out Queued, Delay: NativeInt): Boolean;
 var
   Available: NativeInt;
   Code: Integer;
+
   function Query: Integer;
   begin
     if FApi.State(FDevice) = SND_PCM_STATE_PREPARED then
@@ -292,10 +424,12 @@ begin
 end;
 
 procedure TPCMAudioBackendLinux.Submit(const Samples: array of SmallInt; Count: Integer);
-var Queued, Delay, Written, ToWrite: NativeInt;
-    MaxQueuedFrames, Code: Integer;
- //   : Extended;
-
+var
+  Queued, Delay: NativeInt;
+  MaxQueuedFrames: Integer;
+  ToWrite: Integer;
+  Written: NativeInt;
+  Code: Integer;
 begin
   if (Count < 0) or (Count > FAudioFormat.BlockFrames) or
     (Count * FAudioFormat.Channels > Length(Samples)) then
@@ -312,7 +446,7 @@ begin
 
   MaxQueuedFrames := FAudioFormat.BlockCount * FAudioFormat.BlockFrames;
   ToWrite := Min(Count, Integer(Max(NativeInt(0), Min(NativeInt(FBufferSize), NativeInt(MaxQueuedFrames)) - Queued)));
-  //ToWrite := Min(Count, Integer(Max(NativeInt(0), NativeInt(FBufferSize) - Queued)));
+
   Written := 0;
 
   if ToWrite > 0 then
@@ -335,8 +469,6 @@ begin
   Inc(FEpochSubmitted, Written);
   Inc(FDropped, Count - Written);
 
-
-
   if (FDevice <> nil) and
     (FEpochSubmitted >= Min(FBufferSize, NativeUInt(2 * FAudioFormat.BlockFrames))) and
     (FApi.State(FDevice) = SND_PCM_STATE_PREPARED) then
@@ -345,16 +477,12 @@ begin
     if Code < 0 then
       Recover(Code);
   end;
-
-
-
 end;
 
 function TPCMAudioBackendLinux.QueueState: TPCMAudioQueueState;
 var Queued, Delay: NativeInt;
 begin
   Result := Default(TPCMAudioQueueState);
-
 
   if ReadQueue(Queued, Delay) then
   begin

@@ -1,8 +1,23 @@
 ﻿unit PCM.Audio.Backend;
- {$mode Delphi}{$H+}
+{$mode Delphi}{$H+}
 interface
 
 type
+  {$SCOPEDENUMS ON}
+  TAudioDeviceKind = (Playback, Capture);
+
+  TPCMAudioUsage = (Game, Media);
+
+  TPCMAudioBackendKind = (Auto, Null, WaveOut, DirectSound, ALSA, PulseAudio, AudioTrack, AudioQueue, Custom);
+
+  TPCMAudioBackendKinds = set of TPCMAudioBackendKind;
+  {$SCOPEDENUMS OFF}
+
+  TAudioDevice = record
+    EndpointId: string;
+    Name: string;
+  end;
+
   TPCMAudioFormat = record
     SampleRate: Integer;
     Channels: Integer;
@@ -40,6 +55,21 @@ type
     property Error: string read GetError;
   end;
 
+  TPCMAudioBackendBase = class(TInterfacedObject)
+  public
+    class function BackendKind: TPCMAudioBackendKind; virtual; abstract;
+    class function CreatePlayback(const Format: TPCMAudioFormat; Usage: TPCMAudioUsage; const EndpointId: string): IPCMAudioBackend; virtual; abstract;
+    class function SupportsDeviceSelection: Boolean; virtual;
+    class function ListDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>; virtual;
+    // True when CreatePlayback can open a caller-supplied playback endpoint.
+    class function AcceptsPlaybackEndpoint: Boolean; virtual;
+    class function MatchesEndpoint(const EndpointId: string): Boolean; virtual;
+  end;
+
+  TPCMAudioBackendClass = class of TPCMAudioBackendBase;
+
+  TPCMAudioBackendSelector = function(const Format: TPCMAudioFormat; Kind: TPCMAudioBackendKind; Usage: TPCMAudioUsage; const EndpointId: string; out Active: TPCMAudioBackendKind; out SelectionError: string): IPCMAudioBackend;
+
   // Optional: queue a complete preroll before starting the device clock.
   // Existing backends/clients retain their immediate-playback contract.
   IPCMAudioPlaybackControl = interface
@@ -47,10 +77,78 @@ type
     function SetPaused(Value: Boolean): Boolean;
   end;
 
+type
+  IPCMAudioBackendSelection = interface
+    ['{30EA7316-007B-44E0-AC95-C7309A1BF4DC}']
+    function GetBackendKind: TPCMAudioBackendKind;
+    function GetSelectionError: string;
+  end;
+
+procedure SetPreferredAudioEndpoint(Kind: TAudioDeviceKind; const EndpointId: string);
+
+function PreferredAudioEndpoint(Kind: TAudioDeviceKind; out Revision: Integer): string;
+
+function AudioEndpointRevision(Kind: TAudioDeviceKind): Integer;
+
 implementation
 
 uses
-  SysUtils;
+  SysUtils, SyncObjs;
+
+var
+  EndpointLock: TCriticalSection;
+  EndpointIds: array[TAudioDeviceKind] of string;
+  EndpointRevisions: array[TAudioDeviceKind] of Integer;
+
+procedure SetPreferredAudioEndpoint(Kind: TAudioDeviceKind; const EndpointId: string);
+begin
+  EndpointLock.Acquire;
+  try
+    if EndpointIds[Kind] <> EndpointId then
+    begin
+      EndpointIds[Kind] := EndpointId;
+      TInterlocked.Increment(EndpointRevisions[Kind]);
+    end;
+  finally
+    EndpointLock.Release;
+  end;
+end;
+
+function PreferredAudioEndpoint(Kind: TAudioDeviceKind; out Revision: Integer): string;
+begin
+  EndpointLock.Acquire;
+  try
+    Result := EndpointIds[Kind];
+    Revision := EndpointRevisions[Kind];
+  finally
+    EndpointLock.Release;
+  end;
+end;
+
+function AudioEndpointRevision(Kind: TAudioDeviceKind): Integer;
+begin
+  Result := TInterlocked.CompareExchange(EndpointRevisions[Kind], 0, 0);
+end;
+
+class function TPCMAudioBackendBase.SupportsDeviceSelection: Boolean;
+begin
+  Result := False;
+end;
+
+class function TPCMAudioBackendBase.ListDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
+begin
+  Result := nil;
+end;
+
+class function TPCMAudioBackendBase.AcceptsPlaybackEndpoint: Boolean;
+begin
+  Result := False;
+end;
+
+class function TPCMAudioBackendBase.MatchesEndpoint(const EndpointId: string): Boolean;
+begin
+  Result := False;
+end;
 
 procedure TPCMAudioFormat.Validate;
 begin
@@ -62,6 +160,12 @@ begin
     (Int64(SampleRate) * Channels * SizeOf(SmallInt) > MaxInt) then
     raise EArgumentOutOfRangeException.Create('Invalid PCM audio format');
 end;
+
+initialization
+  EndpointLock := TCriticalSection.Create;
+
+finalization
+  EndpointLock.Free;
 
 end.
 

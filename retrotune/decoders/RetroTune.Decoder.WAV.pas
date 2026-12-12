@@ -1,9 +1,9 @@
 ﻿unit RetroTune.Decoder.WAV;
-
+{$mode Delphi}{$H+}
 interface
 
 uses
-  System.SysUtils, RetroTune.Decoder;
+  SysUtils, RetroTune.Decoder;
 
 type
   TWavDecoder = class(TInterfacedObject, ITuneDecoder)
@@ -18,12 +18,13 @@ type
     function GetInfo: TTuneInfo;
     procedure SelectTrack(Index: Integer);
     function Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+    function SeekTo(Seconds: Double): Double;
   end;
 
 implementation
 
 uses
-  System.Math, RetroTune.Binary;
+  Math, RetroTune.Binary;
 
 function HasTag(const Data: TBytes; Offset: Integer; const Tag: AnsiString): Boolean;
 begin
@@ -36,14 +37,16 @@ constructor TWavDecoder.Create(const Data: TBytes);
 const
   SubFormatTail: array[0..11] of Byte = (0, 0, $10, 0, $80, 0, 0, $AA, 0, $38, $9B, $71);
 var
-  Limit, Offset, Size, FormatOffset, FormatSize, DataSize, AudioFormat: Integer;
+  Limit, Offset, Size, FormatOffset, FormatSize, DataSize, AudioFormat, I: Integer;
   Next: Int64;
   DataFound: Boolean;
-  Rate: Cardinal;
+  Rate, SubFormat: Cardinal;
+  ValidBits: Word;
 
   procedure AddMetadata(const Name, Value: string);
+  var N: Cardinal;
   begin
-    var N := Length(FInfo.Metadata);
+    N := Length(FInfo.Metadata);
     if N >= 4096 then
       raise EArgumentException.Create('WAV contains too many metadata fields');
     SetLength(FInfo.Metadata, N + 1);
@@ -52,19 +55,23 @@ var
   end;
 
   procedure ReadInfoList(Start, Count: Integer);
+  var Cursor, ListEnd, TextSize: Integer;
+      TextEnd: Int64;
+      Tag: UnicodeString;
+      Text: String;
   begin
-    var Cursor := Start + 4;
-    var ListEnd := Start + Count;
+    Cursor := Start + 4;
+    ListEnd := Start + Count;
     while Cursor < ListEnd do
     begin
       if ListEnd - Cursor < 8 then
         raise EArgumentException.Create('Truncated WAV INFO header');
-      var TextEnd := Int64(Cursor) + 8 + LE32(Data, Cursor + 4);
+      TextEnd := Int64(Cursor) + 8 + LE32(Data, Cursor + 4);
       if TextEnd > ListEnd then
         raise EArgumentException.Create('Truncated WAV INFO text');
-      var TextSize := Integer(TextEnd - Cursor - 8);
-      var Tag := TEncoding.ASCII.GetString(Data, Cursor, 4);
-      var Text := TextField(Data, Cursor + 8, TextSize);
+      TextSize := Integer(TextEnd - Cursor - 8);
+      Tag := TEncoding.ASCII.GetString(Data, Cursor, 4);
+      Text := TextField(Data, Cursor + 8, TextSize);
       AddMetadata('INFO / ' + Tag, Text);
       if Tag = 'INAM' then
         FInfo.Title := Text
@@ -123,8 +130,6 @@ begin
         ReadInfoList(Offset + 8, Size);
     end;
     Offset := Integer(Next);
-    // RIFF chunks are padded to even sizes. Accept an unpadded final chunk,
-    // as used by common writers for odd-length 8-bit mono audio.
     if Odd(Size) and (Offset < Limit) then
       Inc(Offset);
   end;
@@ -146,14 +151,14 @@ begin
   begin
     if (FormatSize < 40) or (LE16(Data, FormatOffset + 16) < 22) then
       raise EArgumentException.Create('Truncated extensible WAV format');
-    for var I := 0 to High(SubFormatTail) do
+    for I := 0 to High(SubFormatTail) do
       if Data[FormatOffset + 28 + I] <> SubFormatTail[I] then
         raise ENotSupportedException.Create('Unsupported extensible WAV subformat');
-    var SubFormat := LE32(Data, FormatOffset + 24);
+    SubFormat := LE32(Data, FormatOffset + 24);
     if not ((SubFormat = 1) or (SubFormat = 3)) then
       raise ENotSupportedException.Create('WAV supports PCM and IEEE Float audio only');
     AudioFormat := Integer(SubFormat);
-    var ValidBits := LE16(Data, FormatOffset + 18);
+    ValidBits := LE16(Data, FormatOffset + 18);
     if (ValidBits = 0) or (ValidBits > FBits) or ((AudioFormat = 3) and (ValidBits <> FBits)) then
       raise EArgumentException.Create('Invalid extensible WAV sample precision');
     AddMetadata('Valid bits', IntToStr(ValidBits));
@@ -173,11 +178,12 @@ begin
     (LE32(Data, FormatOffset + 8) <> Rate * Cardinal(FBlockAlign)) or
     (DataSize mod FBlockAlign <> 0) then
     raise EArgumentException.Create('Invalid WAV block alignment or byte rate');
-  // The input is immutable; share its snapshot instead of copying large PCM data.
+
   FData := Data;
   FInfo.SampleRate := Integer(Rate);
   FInfo.FormatName := 'WAV';
   FInfo.TrackCount := 1;
+  FInfo.DefaultTrack := 0;
   FFrameCount := DataSize div FBlockAlign;
   FInfo.TrackDurations := [FFrameCount / FInfo.SampleRate];
   AddMetadata('Source bit depth', IntToStr(FBits));
@@ -188,6 +194,7 @@ begin
     FInfo.Details := Format('IEEE Float %d-bit', [FBits])
   else
     FInfo.Details := Format('PCM %d-bit', [FBits]);
+
   SelectTrack(0);
 end;
 
@@ -237,7 +244,6 @@ begin
     Result := (Integer(FData[Offset]) - 128) * 256
   else
   begin
-    // Keep the high 16 bits of signed little-endian PCM, including its sign.
     Inc(Offset, FBits div 8 - 2);
     Signed := LE16(FData, Offset);
     if Signed >= 32768 then
@@ -247,16 +253,44 @@ begin
 end;
 
 function TWavDecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+var
+  Offset, I, Filled, FramesToRead: Integer;
 begin
   ValidateRender(Length(Samples), Frames, FInfo.Channels);
-  Result := Min(Frames, FFrameCount - FPosition);
-  var Offset := FDataOffset + FPosition * FBlockAlign;
-  for var I := 0 to Result * FInfo.Channels - 1 do
+  Filled := 0;
+
+  // Гарантируем, что мы всегда заполняем запрошенное количество фреймов,
+  // зацикливая данные, если достигнут конец файла.
+  while Filled < Frames do
   begin
-    Samples[I] := ReadSample(Offset);
-    Inc(Offset, FBits div 8);
+    // Если достигли конца, сбрасываем позицию в начало (LOOP)
+    if FPosition >= FFrameCount then
+      FPosition := 0;
+
+    // Сколько фреймов мы можем прочитать за один раз до конца файла или до заполнения запроса
+    FramesToRead := Min(Frames - Filled, FFrameCount - FPosition);
+
+    if FramesToRead <= 0 then
+      Break; // Защита от бесконечного цикла, если файл пустой
+
+    Offset := FDataOffset + FPosition * FBlockAlign;
+
+    for I := 0 to FramesToRead * FInfo.Channels - 1 do
+    begin
+      Samples[(Filled * FInfo.Channels) + I] := ReadSample(Offset);
+      Inc(Offset, FBits div 8);
+    end;
+
+    Inc(FPosition, FramesToRead);
+    Inc(Filled, FramesToRead);
   end;
-  Inc(FPosition, Result);
+
+  Result := Filled;
+end;
+
+function TWavDecoder.SeekTo(Seconds: Double): Double;
+begin
+  Result := DefaultSeekTo(Self, Seconds);
 end;
 
 function OpenWav(const Data: TBytes): ITuneDecoder;
@@ -268,4 +302,3 @@ initialization
   TTuneDecoders.RegisterFormat('.wav', 'Wave audio (PCM / IEEE Float)', OpenWav);
 
 end.
-
