@@ -25,8 +25,6 @@ type
     Active, Looped: Boolean;
   end;
 
-  { TMOD }
-
   TMOD = class
   private
     FSamples: TArray<TMODSample>;
@@ -108,16 +106,11 @@ const
     255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24);
   Funk: array[0..15] of Integer = (0, 5, 6, 7, 8, 10, 11, 13, 16, 19, 22, 26, 32, 43, 64, 128);
 
-constructor TMOD.Create(const Data: TBytes);
-var
-  Instruments, Header, SongOffset, SongLength, Patterns, Pattern, i, P: Integer;
-  Signature: string;
-  N: TMODNote;
-  Offset: Integer;
-  Size: Integer;
-  J: Integer;
-  V: Integer;
-
+constructor tmod.create(const data: tbytes);
+var Instruments, Header, SongOffset, SongLength, Patterns, i, Pattern, P, Size, Offset, Available, Start, Count, J, V: Integer;
+    Signature: string;
+    N: TMODNote;
+    SoundTrackerSlides: Boolean;
   procedure Require(Offset, Count: Integer);
   begin
     if (Offset < 0) or (Count < 0) or (Offset > Length(Data)) or (Count > Length(Data) - Offset) then
@@ -131,8 +124,7 @@ var
   end;
 
   function Text(Offset, Count: Integer): string;
-  var
-    N: Integer;
+  var N: Integer;
   begin
     Require(Offset, Count);
     N := 0;
@@ -182,7 +174,7 @@ begin
 
   SetLength(FOrders, SongLength);
   Patterns := 0;
-  for i := 0 to 127 do
+  for  i := 0 to 127 do
   begin
     Pattern := Integer(Data[SongOffset + 2 + i]);
     if i < SongLength then
@@ -196,10 +188,10 @@ begin
   end;
   Require(Header, Patterns * 64 * FChannels * 4);
   SetLength(FNotes, Patterns * 64 * FChannels);
+ SoundTrackerSlides := False;
   for i := 0 to High(FNotes) do
   begin
     P := Header + i * 4;
-
     N.Instrument := (Data[P] and $F0) or (Data[P + 2] shr 4);
     N.Period := ((Integer(Data[P]) and 15) shl 8) or Data[P + 1];
     N.FX := Data[P + 2] and 15;
@@ -207,8 +199,19 @@ begin
     if (N.Instrument > Instruments) or ((N.Period <> 0) and (N.Period < 28)) then
       raise EArgumentException.Create('Invalid MOD note/instrument');
 
+    // Early SoundTracker uses Dxy for volume slides. Repeated nonzero Dxy
+    // on adjacent rows of one channel distinguish slides from pattern breaks.
+    if (Instruments = 15) and (N.FX = $D) and (N.Param <> 0) and
+      ((i div FChannels) mod 64 <> 0) and (FNotes[i - FChannels].FX = $D) and
+      (FNotes[i - FChannels].Param <> 0) then
+      SoundTrackerSlides := True;
     FNotes[i] := N;
   end;
+  if SoundTrackerSlides then
+    for  i := 0 to High(FNotes) do
+      if FNotes[i].FX = $D then
+        FNotes[i].FX := $A;
+
   Offset := Header + Length(FNotes) * 4;
   SetLength(FSamples, Instruments + 1);
   for i := 1 to Instruments do
@@ -221,7 +224,10 @@ begin
     if (Data[P + 24] > 15) or (FSamples[i].Volume > 64) then
       raise EArgumentException.Create('Invalid MOD sample parameters');
 
-    FSamples[i].LoopStart := BE16(P + 26) * 2;
+    // SoundTracker stores the start in bytes. Both formats count length in words.
+    FSamples[i].LoopStart := BE16(P + 26);
+    if Instruments = 31 then
+      FSamples[i].LoopStart := FSamples[i].LoopStart * 2;
     FSamples[i].LoopLength := BE16(P + 28) * 2;
     if FSamples[i].LoopLength <= 2 then
     begin
@@ -231,11 +237,30 @@ begin
     else if (FSamples[i].LoopStart > Size) or (FSamples[i].LoopLength > Size - FSamples[i].LoopStart) then
       raise EArgumentException.Create('Invalid MOD sample loop');
 
-    Require(Offset, Size);
-    SetLength(FSamples[i].Original, Size);
-    for J := 0 to Size - 1 do
+    Available := Length(Data) - Offset;
+    if (Instruments = 31) and (Size > Available) and (FSamples[i].LoopLength = 0) then
     begin
-      V := Integer(Data[Offset + J]);
+      // Some writers omit trailing silent one-word slots. Also allow up to
+      // two missing words at the end of an otherwise present one-shot sample.
+      if (Available = 0) and (Size = 2) and (FSamples[i].Volume = 0) then
+        Size := 0
+      else if (Available >= 4) and (Size - Available <= 4) then
+        Size := Available;
+    end;
+    Require(Offset, Size);
+    Start := Offset;
+    Count := Size;
+    if (Instruments = 15) and (FSamples[i].LoopLength > 0) then
+    begin
+      // SoundTracker plays only the loop, even on the first pass.
+      Inc(Start, FSamples[i].LoopStart);
+      Count := FSamples[i].LoopLength;
+      FSamples[i].LoopStart := 0;
+    end;
+    SetLength(FSamples[i].Original, Count);
+    for J := 0 to Count - 1 do
+    begin
+       V := Integer(Data[Start + J]);
       if V >= 128 then
         Dec(V, 256);
       FSamples[i].Original[J] := V;
@@ -246,19 +271,18 @@ begin
   Reset;
 end;
 
-destructor TMOD.Destroy;
+destructor tmod.destroy;
 begin
   FVisited.Free;
   inherited;
 end;
 
-procedure TMOD.Reset;
-var
-  i, C, J: Integer;
+procedure tmod.reset;
+var i, C, J: Integer;
 begin
-  for i := 0 to High(FSamples) do
+  for  i := 0 to High(FSamples) do
     FSamples[i].Data := Copy(FSamples[i].Original);
-  for C := 0 to FChannels - 1 do
+  for  C := 0 to FChannels - 1 do
   begin
     FVoices[C] := Default(TMODVoice);
     FVoices[C].Pan := 0;
@@ -279,7 +303,7 @@ begin
   FSampleFraction := 0;
   FEnded := False;
   FFilterOn := False;
-  for J := 0 to 1 do
+  for  J := 0 to 1 do
   begin
     FFilter[J].Configure(44100, 3275);
     FFilter[J].Reset;
@@ -288,14 +312,13 @@ begin
   end;
 end;
 
-function TMOD.NoteAt(Channel: Integer): TMODNote;
+function tmod.noteat(channel: integer): tmodnote;
 begin
   Result := FNotes[(FOrders[FOrder] * 64 + FRow) * FChannels + Channel];
 end;
 
-function TMOD.TunedPeriod(Period, Finetune: Integer): Integer;
-var
-  Note: Integer;
+function tmod.tunedperiod(period, finetune: integer): integer;
+var Note: Integer;
 begin
   Note := 0;
   while (Note < 35) and (Period < PeriodTable[Note]) do
@@ -303,7 +326,7 @@ begin
   Result := PeriodTable[(Finetune and 15) * 37 + Note];
 end;
 
-procedure TMOD.Trigger(var Voice: TMODVoice; Period: Integer);
+procedure tmod.trigger(var voice: tmodvoice; period: integer);
 begin
   Voice.Period := Period;
   Voice.Position := 0;
@@ -318,17 +341,11 @@ begin
     Voice.TremoloPhase := 0;
 end;
 
-procedure TMOD.BeginRow;
-var
-  Key: string;
-  V: TMODVoice;
-  C: Integer;
-  N: TMODNote;
-  Period: Integer;
-  S: Integer;
-  Start: Integer;
-  Size: Integer;
-  J: Integer;
+procedure tmod.beginrow;
+var Key: String;
+    V: TMODVOICE;
+    N: TMODNOTE;
+    C, Period, S, J, Start, Size: Integer;
 begin
   if FOrder >= Length(FOrders) then
   begin
@@ -351,7 +368,7 @@ begin
   FDelay := 0;
   for C := 0 to FChannels - 1 do
   begin
-    N := NoteAt(C);
+  N := NoteAt(C);
     V := FVoices[C];
     V.FX := N.FX;
     V.Param := N.Param;
@@ -481,13 +498,10 @@ begin
   end;
 end;
 
-procedure TMOD.Effects(Channel: Integer; Tick: Integer);
+procedure tmod.effects(channel: integer; tick: integer);
 var
   V: TMODVoice;
-  Shift: Integer;
-  Note: Integer;
-  S: Integer;
-  P: Integer;
+  Shift, Note, S, P: Integer;
 
   procedure SlideVolume;
   begin
@@ -499,25 +513,22 @@ var
   end;
 
   function Wave(Phase, Kind: Integer): Integer;
-  var
-    R: Integer;
   begin
     Phase := Phase and 63;
     case Kind and 3 of
       0:
-        R := Sine[Phase and 31];
+        Result := Sine[Phase and 31];
       1:
         begin
-          R := (Phase and 31) * 8;
+          Result := (Phase and 31) * 8;
           if Phase >= 32 then
-            R := 255 - R;
+            Result := 255 - Result;
         end;
     else
-      R := 255;
+      Result := 255;
     end;
     if Phase >= 32 then
-      R := -R;
-    Result := R;
+      Result := -Result;
   end;
 
   procedure Vibrato;
@@ -625,9 +636,8 @@ begin
   FVoices[Channel] := V;
 end;
 
-function TMOD.NextTick: Boolean;
-var
-  C: Integer;
+function tmod.nexttick: boolean;
+var C: Integer;
 begin
   Result := False;
   if FEnded then
@@ -670,7 +680,7 @@ begin
   Result := True;
 end;
 
-function TMOD.FrameCount: Int64;
+function tmod.framecount: int64;
 begin
   Reset;
   Result := 0;
@@ -679,21 +689,13 @@ begin
   Reset;
 end;
 
-function TMOD.Sample(out Left, Right: SmallInt): Boolean;
-var
-  L, R: Double;
-  C: Integer;
-  V: TMODVoice;
-  S: Integer;
-  Size: Integer;
-  LoopStart: Integer;
-  LoopSize: Integer;
-  EndPos: Integer;
-  At: Int64;
-  Next: Int64;
-  A, B: Integer;
-  Value: Double;
-  FilterL, FilterR: Double;
+function tmod.sample(out left, right: smallint): boolean;
+var L,R, FilterL, FilterR: Double;
+    C, S, A, B: Integer;
+    V: TModVoice;
+    Size, EndPos, LoopStart, LoopSize: Integer;
+    At, Next: Int64;
+    Value: ValReal;
 begin
   Result := False;
   if (FSamplesLeft = 0) and not NextTick then
@@ -733,8 +735,8 @@ begin
             Next := LoopStart
           else
             Next := At;
-        A := Integer(FSamples[S].Data[At]);
-        B := Integer(FSamples[S].Data[Next]);
+         A := Integer(FSamples[S].Data[At]);
+         B := Integer(FSamples[S].Data[Next]);
         Value := (A + (B - A) * Frac(V.Position)) * V.MixVolume * 4;
         L := L + Value * (255 - V.Pan) / 255;
         R := R + Value * V.Pan / 255;
@@ -800,3 +802,4 @@ begin
 end;
 
 end.
+

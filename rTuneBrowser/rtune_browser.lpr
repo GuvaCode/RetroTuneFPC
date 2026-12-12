@@ -5,12 +5,14 @@ program rtune_browser;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   {$IFDEF WINDOWS}Windows,{$ENDIF}
-  Classes, SysUtils, CustApp, Math, Dynlibs, font_tool,
+  Classes, SysUtils, CustApp, Math, Dynlibs, font_tool, Amiga.ProTracker,
   raylib, raymath,
   RetroTune.Decoder,
   RetroTune.Player,
   RetroSpectrumView,
   RetroTune.Spectrum,
+  RetroTune.Decoder.ProTracker,
+
   RetroTune.Decoder.AHX,
   RetroTune.Decoder.AYDumps,
   RetroTune.Decoder.Containers,
@@ -24,7 +26,7 @@ uses
   RetroTune.Decoder.NSF,
   RetroTune.Decoder.NSFe,
   RetroTune.Decoder.OPLDumps,
-  RetroTune.Decoder.ProTracker,
+
   RetroTune.Decoder.PT3,
   RetroTune.Decoder.SAA,
   RetroTune.Decoder.SID,
@@ -40,7 +42,7 @@ uses
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
   RetroTune.Decoder.WAV,
-   shaders;
+  shaders;
 
 const
   AppTitle = 'RetroTune Browser (Raylib + Shader Viz)';
@@ -49,8 +51,6 @@ const
     'SHADER_CUBE', 'SHADER_MAZUTA', 'SHADER_UV', 'SHADER_CIRCLE', 'SHADER_ECLIPSE', 'SHADER_GRID', 'SHADER_BLINK',
     'SHADER_SPARKING', 'SHADER_SPIRAL', 'SHADER_SURF', 'SHADER_LINES', 'SHADER_SABER'
   );
-
-
 
 type
   TFileEntry = record
@@ -136,8 +136,8 @@ constructor TRayApplication.Create(TheOwner: TComponent);
 begin
   inherited Create(TheOwner);
 
-  FWindowedWidth := 800;//1024;
-  FWindowedHeight := 600;//768;
+  FWindowedWidth := 800;
+  FWindowedHeight := 600;
   FScreenWidth := FWindowedWidth;
   FScreenHeight := FWindowedHeight;
 
@@ -150,7 +150,6 @@ begin
   FontSize := 18;
   LineHeight := 20;
 
- // EnumResourceNames(HInstance, 'RCDATA', @EnumRes, 0);
   LoadFontWithPreset(DefaultFont, 'CHAKRAPETCH-REGULAR', FontSize, 3);
 
   CurrentDir := GetCurrentDir;
@@ -186,9 +185,7 @@ begin
   SpectrumView := TRetroSpectrumView.Create;
   SpectrumView.Style := ssBars;
 
-
   Volume := 80;
-
 end;
 
 procedure TRayApplication.DoRun;
@@ -208,13 +205,8 @@ begin
 
     if IsWindowResized then
     begin
-      //FWindowedWidth := GetScreenWidth();//1024;
-     // FWindowedHeight := GetScreenHeight();//768;
-
       FScreenWidth := GetScreenWidth();
       FScreenHeight := GetScreenHeight();
-
-
       LoadCurrentShader;
     end;
 
@@ -300,7 +292,7 @@ begin
 
     BeginDrawing();
       if ShowShader then
-      DrawBackgroundShader;
+        DrawBackgroundShader;
       DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.65));
 
       DrawBrowser;
@@ -310,7 +302,6 @@ begin
         DrawSpectrumPanel;
         DrawPlayer;
       end;
-
     EndDrawing();
   end;
   Terminate;
@@ -328,7 +319,6 @@ begin
     fftImage.data := nil;
   end;
 
-  // Явное очищение управляемых типов для гарантии отсутствия утечек при выходе
   FileList := nil;
   CurrentDir := '';
   PlayerError := '';
@@ -343,7 +333,7 @@ var
   i: Integer;
   tempText: string;
   measure: TVector2;
-  utf8Result, utf8Temp: UTF8String; // <-- Добавлено
+  utf8Result, utf8Temp: UTF8String;
 begin
   Result := text;
 
@@ -379,7 +369,6 @@ begin
   pos.x := posX;
   pos.y := posY;
 
-  //Передаем в UTF-8
   utf8Str := UTF8String(drawStr);
   DrawTextEx(DefaultFont, PAnsiChar(utf8Str), pos, FontSize, 1.0, color);
 end;
@@ -392,22 +381,22 @@ begin
   iResolution.y := GetScreenHeight;
   iResolution.z := 1.0;
 
- case CurrentShaderIndex of
-  0: shader := LoadShaderFromMemory(nil, SHADER_CUBE);
-  1: shader := LoadShaderFromMemory(nil, SHADER_MAZUTA);
-  2: shader := LoadShaderFromMemory(nil, SHADER_UV);
-  3: shader := LoadShaderFromMemory(nil, SHADER_CIRCLE);
-  4: shader := LoadShaderFromMemory(nil, SHADER_ECLIPSE);
-  5: shader := LoadShaderFromMemory(nil, SHADER_GRID);
-  6: shader := LoadShaderFromMemory(nil, SHADER_BLINK);
-  7: shader := LoadShaderFromMemory(nil, SHADER_SPARKING);
-  8: shader := LoadShaderFromMemory(nil, SHADER_SPIRAL);
-  9: shader := LoadShaderFromMemory(nil, SHADER_SURF);
-  10: shader := LoadShaderFromMemory(nil, SHADER_LINES);
-  11: shader := LoadShaderFromMemory(nil, SHADER_SABER);
- end;
+  case CurrentShaderIndex of
+    0: shader := LoadShaderFromMemory(nil, SHADER_CUBE);
+    1: shader := LoadShaderFromMemory(nil, SHADER_MAZUTA);
+    2: shader := LoadShaderFromMemory(nil, SHADER_UV);
+    3: shader := LoadShaderFromMemory(nil, SHADER_CIRCLE);
+    4: shader := LoadShaderFromMemory(nil, SHADER_ECLIPSE);
+    5: shader := LoadShaderFromMemory(nil, SHADER_GRID);
+    6: shader := LoadShaderFromMemory(nil, SHADER_BLINK);
+    7: shader := LoadShaderFromMemory(nil, SHADER_SPARKING);
+    8: shader := LoadShaderFromMemory(nil, SHADER_SPIRAL);
+    9: shader := LoadShaderFromMemory(nil, SHADER_SURF);
+    10: shader := LoadShaderFromMemory(nil, SHADER_LINES);
+    11: shader := LoadShaderFromMemory(nil, SHADER_SABER);
+  end;
 
- if shader.id > 0 then
+  if shader.id > 0 then
   begin
     iResolutionLocation := GetShaderLocation(shader, 'iResolution');
     iChannel0Location   := GetShaderLocation(shader, 'iChannel0');
@@ -496,11 +485,10 @@ var
 begin
   CleanPath := Path;
 
-  //  маркер для списка дисков в Windows
   if CleanPath = '[DRIVES]' then
   begin
     {$IFDEF WINDOWS}
-    CurrentDir := 'My Computer'; // отображение пути в заголовке
+    CurrentDir := 'My Computer';
     DriveBits := GetLogicalDrives;
     DriveNum := 0;
     while DriveBits > 0 do
@@ -520,22 +508,21 @@ begin
     FileList := TempList;
     SelectedIndex := 0;
     ScrollOffset := 0;
-    Exit; // Выходим, так как это виртуальный каталог, читать файлы не нужно
+    Exit;
     {$ELSE}
-    CleanPath := '/'; // Фоллбэк для не-Windows систем
+    CleanPath := '/';
     {$ENDIF}
   end;
 
   if CleanPath = '' then
   begin
     {$IFDEF WINDOWS}
-    CleanPath := '[DRIVES]'; // По умолчанию показываем диски в Windows при пустом пути
+    CleanPath := '[DRIVES]';
     {$ELSE}
     CleanPath := '/';
     {$ENDIF}
   end;
 
-  // Нормализация пути: убираем завершающие разделители
   if CleanPath <> '' then
   begin
     while (Length(CleanPath) > 1) and (CleanPath[Length(CleanPath)] = DirectorySeparator) do
@@ -544,16 +531,15 @@ begin
 
   CurrentDir := CleanPath;
 
-  // Формируем запись ".."
   if IsRootDirectory(CleanPath) then
   begin
     SetLength(TempList, 1);
     TempList[0].Name := '..';
     TempList[0].IsDir := True;
     {$IFDEF WINDOWS}
-    TempList[0].FullPath := '[DRIVES]'; // Переход к списку всех дисков
+    TempList[0].FullPath := '[DRIVES]';
     {$ELSE}
-    TempList[0].FullPath := '/'; // В Unix остаемся в корне
+    TempList[0].FullPath := '/';
     {$ENDIF}
   end
   else
@@ -564,8 +550,7 @@ begin
     TempList[0].FullPath := ExtractFileDir(CleanPath);
   end;
 
-  // Читаем содержимое текущего каталога (если это не виртуальный [DRIVES])
-  if FindFirst(CleanPath + DirectorySeparator + '*', faAnyFile, SR) = 0 then
+  if FindFirst(CleanPath + DirectorySeparator + '*', faAnyFile - faHidden, SR) = 0 then
   try
     repeat
       if (SR.Name <> '.') and (SR.Name <> '..') then
@@ -574,7 +559,6 @@ begin
         Entry.IsDir := (SR.Attr and faDirectory) <> 0;
         Entry.FullPath := CleanPath + DirectorySeparator + SR.Name;
 
-        // Исправление двойного слэша для корня Unix
         if (CleanPath = '/') and (Length(Entry.FullPath) > 1) and (Entry.FullPath[2] = '/') then
           Entry.FullPath := '/' + Copy(Entry.FullPath, 3, MaxInt);
 
@@ -589,7 +573,6 @@ begin
     FindClose(SR);
   end;
 
-  // Сортировка: сначала папки (включая '..'), затем файлы, внутри групп по алфавиту
   i := 0;
   if (Length(TempList) > 0) and (TempList[0].Name = '..') then
     i := 1;
@@ -647,11 +630,9 @@ var
   P: string;
 begin
   P := Path;
-  // Убираем завершающие разделители, кроме случая, когда это сам корень
   while (Length(P) > 1) and (P[Length(P)] = DirectorySeparator) do
     P := Copy(P, 1, Length(P) - 1);
 
-  // Проверка на корневые каталоги: '/', '\', 'C:', 'C:\'
   Result := (P = '') or (P = '/') or (P = '\') or
             ((Length(P) = 2) and (P[2] = ':')) or
             ((Length(P) = 3) and (P[2] = ':') and (P[3] = DirectorySeparator));
@@ -695,7 +676,7 @@ begin
     Player.TrackLoop := LoopEnabled;
     Player.SetVolume(80);
     Player.Play;
-    CurrentFile := FilePath;
+    CurrentFile := FilePath; // Сохраняем путь для подсветки в проводнике
     PlayerVisible := True;
   except
     on E: Exception do
@@ -758,10 +739,17 @@ begin
     if (i - ScrollOffset) >= visibleRows then Break;
     y := startY + (i - ScrollOffset) * LineHeight;
 
+    // 1. ПОДСВЕТКА ТЕКУЩЕГО ВЫДЕЛЕННОГО ЭЛЕМЕНТА
     if i = SelectedIndex then
     begin
       DrawRectangle(0, y, GetScreenWidth, LineHeight, Fade(CYAN, 0.4));
       textColor := WHITE;
+    end
+    // 2. ПОДСВЕТКА ТЕКУЩЕГО ПРОИГРЫВАЕМОГО ФАЙЛА (зеленым)
+    else if (CurrentFile <> '') and (FileList[i].FullPath = CurrentFile) then
+    begin
+      DrawRectangle(0, y, GetScreenWidth, LineHeight, Fade(GREEN, 0.3));
+      textColor := LIGHTGREEN;
     end
     else if FileList[i].IsDir then
       textColor := ORANGE
@@ -777,12 +765,10 @@ begin
   end;
 
   DrawRectangle(0, GetScreenHeight() - 30, GetScreenWidth(), 30, Fade(DARKGRAY, 0.9));
-  DrawTextSafe(' Up/Down: Navigate | Enter: Select | ESC: Quit | TAB: Change Shader | F: Toogle full screen', 20, GetScreenHeight() - 25, maxTextWidth, SpectrumView.LeftColor);
+  // Обновленная строка подсказки с новыми клавишами
+  DrawTextSafe(' Up/Dn/Home/End/PgUp/PgDn: Navigate | Enter: Select | ESC: Quit | TAB: Shader | F: Fullscreen', 20, GetScreenHeight() - 25, maxTextWidth, SpectrumView.LeftColor);
 end;
 
-// ============================================================================
-// Отрисовка панели спектра под плеером
-// ============================================================================
 procedure TRayApplication.DrawSpectrumPanel;
 var
   x, playerY, specY, w, h: Integer;
@@ -790,19 +776,16 @@ var
 begin
   if not PlayerVisible then Exit;
 
-  w := 640; // Такая же ширина, как у плеера
-  h := 160; // Высота панели спектра
+  w := 640;
+  h := 160;
   x := (GetScreenWidth() - w) div 2;
 
-  // Центрируем ВЕСЬ блок (Плеер 320 + Отступ 10 + Спектр 160 = 490)
   playerY := (GetScreenHeight() - 490) div 2;
-  specY := playerY + 320 + 10; // Рисуем строго под плеером с отступом 10px
+  specY := playerY + 320 + 10;
 
-  // Рисуем фон и рамку панели (в стиле плеера)
   DrawRectangle(x, specY, w, h, Fade(DARKBLUE, 0.85));
   DrawRectangleLines(x, specY, w, h, CYAN);
 
-  // Рисуем саму визуализацию внутри панели с небольшими отступами (по 1px с каждой стороны)
   SpecRect.x := x + 1;
   SpecRect.y := specY + 1;
   SpecRect.width := w - 2;
@@ -822,7 +805,6 @@ begin
   if not PlayerVisible then Exit;
 
   x := (GetScreenWidth() - 640) div 2;
-  // центрирования блока, как в DrawSpectrumPanel
   y := (GetScreenHeight() - 490) div 2;
   maxTextWidth := 600.0;
 
@@ -871,14 +853,11 @@ begin
     else
       DrawTextSafe('[LOOP: OFF]', x + 540, y + 225, maxTextWidth, LIGHTGRAY);
 
-
     DrawTextSafe('[VOL: ' + IntToStr(Volume)+ ']', x + 540, y + 245, maxTextWidth, LIGHTGRAY);
-
   end;
 
   DrawTextSafe('1 - 6: Change visualization | +/-: Volume', x + 20, y + 270, maxTextWidth, LIGHTGRAY);
-
- DrawTextSafe('P - SPACE: Pause | L: Loop | Left/Right: Seek | N: Prev | M: Next | BACK: return to browser', x + 20, y + 290, maxTextWidth, LIGHTGRAY);
+  DrawTextSafe('P - SPACE: Pause | L: Loop | Left/Right: Seek | N: Prev | M: Next | BACK: return to browser', x + 20, y + 290, maxTextWidth, LIGHTGRAY);
 end;
 
 procedure TRayApplication.HandleInput;
@@ -886,9 +865,12 @@ var
   Status: TTunePlayerStatus;
   NewPos, Dur: Double;
   NewTrack, FileIdx: Integer;
+  visibleRows: Integer;
 begin
+  visibleRows := (GetScreenHeight() - 100) div LineHeight;
+  if visibleRows < 1 then visibleRows := 1;
 
-
+  // Глобальные клавиши (работают всегда)
   if IsKeyPressed(KEY_TAB) then
   begin
     CurrentShaderIndex := (CurrentShaderIndex + 1) mod Length(ShaderName);
@@ -897,57 +879,103 @@ begin
 
   if IsKeyPressed(KEY_F) then ToggleFullscreen;
   if IsKeyPressed(KEY_ZERO) then ShowShader := not ShowShader;
-  if PlayerVisible then
+
+  // ============================================================================
+  // НАВИГАЦИЯ ПО ПРОВОДНИКУ (РАБОТАЕТ ВСЕГДА, ДАЖЕ ПРИ ВОСПРОИЗВЕДЕНИИ)
+  // ============================================================================
+  if IsKeyPressed(KEY_UP) or IsKeyPressedRepeat(KEY_UP) then
+    if SelectedIndex > 0 then Dec(SelectedIndex);
+
+  if IsKeyPressed(KEY_DOWN) or IsKeyPressedRepeat(KEY_DOWN) then
+    if SelectedIndex < High(FileList) then Inc(SelectedIndex);
+
+  // 3. ДОБАВЛЕНА НАВИГАЦИЯ: Home, End, Page Up, Page Down
+  if IsKeyPressed(KEY_HOME) then
+    SelectedIndex := 0;
+
+  if IsKeyPressed(KEY_END) then
+    if Length(FileList) > 0 then SelectedIndex := High(FileList);
+
+  if IsKeyPressed(KEY_PAGE_UP) then
   begin
-    if IsKeyPressed(KEY_BACKSPACE) then
+    Dec(SelectedIndex, visibleRows);
+    if SelectedIndex < 0 then SelectedIndex := 0;
+  end;
+
+  if IsKeyPressed(KEY_PAGE_DOWN) then
+  begin
+    Inc(SelectedIndex, visibleRows);
+    if Length(FileList) > 0 then
+      if SelectedIndex > High(FileList) then SelectedIndex := High(FileList);
+  end;
+
+  if IsKeyPressed(KEY_ENTER) then
+  begin
+    if Length(FileList) > 0 then
+    begin
+      if FileList[SelectedIndex].IsDir then
+      begin
+        if FileList[SelectedIndex].Name = '..' then
+        begin
+          {$IFDEF WINDOWS}
+          if FileList[SelectedIndex].FullPath = '[DRIVES]' then
+            LoadDirectory('[DRIVES]')
+          else
+            LoadDirectory(FileList[SelectedIndex].FullPath, LastPathComponent(CurrentDir));
+          {$ELSE}
+          LoadDirectory(FileList[SelectedIndex].FullPath, LastPathComponent(CurrentDir));
+          {$ENDIF}
+        end
+        else
+          LoadDirectory(FileList[SelectedIndex].FullPath);
+      end
+      else
+      begin
+        LoadAndPlayFile(FileList[SelectedIndex].FullPath);
+      end;
+    end;
+  end;
+         if IsKeyPressed(KEY_BACKSPACE) then
     begin
       HidePlayer;
       Exit;
     end;
+  // ============================================================================
+  // УПРАВЛЕНИЕ ПЛЕЕРОМ (РАБОТАЕТ ТОЛЬКО ЕСЛИ ПЛЕЕР АКТИВЕН)
+  // ============================================================================
+  if PlayerVisible and (Player <> nil) then
+  begin
 
-    if Player = nil then Exit;
+
     Status := Player.Status;
     Dur := Status.DurationSeconds;
 
     if IsKeyPressed(KEY_P) or IsKeyPressed(KEY_SPACE) then
       if Status.State = TTunePlayerState.Playing then Player.Pause else Player.Play;
 
-    if IsKeyPressed(KEY_ONE) then
-    SpectrumView.Style := ssBars;
-
-    if IsKeyPressed(KEY_TWO) then
-    SpectrumView.Style := ssBarsPeak;
-
-    if IsKeyPressed(KEY_THREE) then
-    SpectrumView.Style := ssMirror;
-
-    if IsKeyPressed(KEY_FOUR) then
-    SpectrumView.Style := ssStereoBars;
-
-    if IsKeyPressed(KEY_FIVE) then
-    SpectrumView.Style := ssStereoCurve;
-
-    if IsKeyPressed(KEY_SIX) then
-    SpectrumView.Style := ssVUMeters;
+    if IsKeyPressed(KEY_ONE) then SpectrumView.Style := ssBars;
+    if IsKeyPressed(KEY_TWO) then SpectrumView.Style := ssBarsPeak;
+    if IsKeyPressed(KEY_THREE) then SpectrumView.Style := ssMirror;
+    if IsKeyPressed(KEY_FOUR) then SpectrumView.Style := ssStereoBars;
+    if IsKeyPressed(KEY_FIVE) then SpectrumView.Style := ssStereoCurve;
+    if IsKeyPressed(KEY_SIX) then SpectrumView.Style := ssVUMeters;
 
     if IsKeyPressed(KEY_EQUAL) then
     begin
-      if Volume <= 95 then
-      Volume := Volume + 5;
+      if Volume <= 95 then Volume := Volume + 5;
       Player.SetVolume(Volume);
     end;
 
     if IsKeyPressed(KEY_MINUS) then
     begin
-      if Volume >=5 then
-      Volume := Volume - 5;
-      Player.SetVolume(Volume );
+      if Volume >= 5 then Volume := Volume - 5;
+      Player.SetVolume(Volume);
     end;
 
     if IsKeyPressed(KEY_L) then
     begin
       LoopEnabled := not LoopEnabled;
-      if Player <> nil then Player.TrackLoop := LoopEnabled;
+      Player.TrackLoop := LoopEnabled;
     end;
 
     if IsKeyPressed(KEY_RIGHT) or IsKeyPressedRepeat(KEY_RIGHT) then
@@ -1008,40 +1036,6 @@ begin
           SelectedIndex := FileIdx;
           LoadAndPlayFile(FileList[FileIdx].FullPath);
         end;
-      end;
-    end;
-  end
-  else
-  begin
-    if IsKeyPressed(KEY_UP) or IsKeyPressedRepeat(KEY_UP) then
-      if SelectedIndex > 0 then Dec(SelectedIndex);
-
-    if IsKeyPressed(KEY_DOWN) or IsKeyPressedRepeat(KEY_DOWN) then
-      if SelectedIndex < High(FileList) then Inc(SelectedIndex);
-
-    if IsKeyPressed(KEY_ENTER) then
-    begin
-      if Length(FileList) > 0 then
-      begin
-        if FileList[SelectedIndex].IsDir then
-        begin
-          if FileList[SelectedIndex].Name = '..' then
-          begin
-            {$IFDEF WINDOWS}
-            // Если это маркер дисков, переходим без попытки восстановления выделения
-            if FileList[SelectedIndex].FullPath = '[DRIVES]' then
-              LoadDirectory('[DRIVES]')
-            else
-              LoadDirectory(FileList[SelectedIndex].FullPath, LastPathComponent(CurrentDir));
-            {$ELSE}
-            LoadDirectory(FileList[SelectedIndex].FullPath, LastPathComponent(CurrentDir));
-            {$ENDIF}
-          end
-          else
-            LoadDirectory(FileList[SelectedIndex].FullPath);
-        end
-        else
-          LoadAndPlayFile(FileList[SelectedIndex].FullPath);
       end;
     end;
   end;
