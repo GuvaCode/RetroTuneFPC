@@ -185,8 +185,8 @@ begin
     if Size > 512 * 1024 * 1024 then
       raise EArgumentException.Create('WAV file exceeds the 512 MiB limit');
   end
-  else if Size > 16 * 1024 * 1024 then
-    raise EArgumentException.Create('Music file exceeds the 16 MiB limit');
+  else if Size > 56 * 1024 * 1024 then
+    raise EArgumentException.Create('Music file exceeds the 56 MiB limit');
 end;
 
 class function TTuneDecoders.ReadData(const Path: string): TBytes;

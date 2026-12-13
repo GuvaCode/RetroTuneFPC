@@ -410,7 +410,7 @@ begin
 end;
 
 
- initialization
+initialization
 TTuneDecoders.RegisterFormat('.mp3', 'MPEG Layer III', OpenMP3);
 
 end.
