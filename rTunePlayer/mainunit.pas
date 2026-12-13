@@ -141,7 +141,7 @@ uses
   Retrotune.Decoder.Atari,
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
-  //RetroTune.Decoder.S3M,  Not realise
+  //RetroTune.Decoder.S3M,  // пока не реализованно, писать дохера
   RetroTune.Decoder.XM,
   RetroTune.Decoder.ZXTrackers, //+
   RetroTune.Decoder.MIDI,
