@@ -190,9 +190,17 @@ begin
     if Size > 1024 * 1024 * 1024 then
       raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
   end
-
-
-  else if Size > 56 * 1024 * 1024 then
+   else if SameText(Extension, '.cue')  then
+  begin
+    if Size > 1024 * 1024 * 1024 then
+      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+  end
+   else if SameText(Extension, '.mp3')  then
+  begin
+    if Size > 1024 * 1024 * 1024 then
+      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+  end
+  else if Size > 16 * 1024 * 1024 then
     raise EArgumentException.Create('Music file exceeds the 56 MiB limit');
 end;
 

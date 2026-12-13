@@ -1,10 +1,10 @@
 object Form1: TForm1
   Left = 786
-  Height = 220
+  Height = 196
   Top = 382
   Width = 631
   Caption = 'Form1'
-  ClientHeight = 220
+  ClientHeight = 196
   ClientWidth = 631
   Color = clForm
   Menu = MainMenu
@@ -93,7 +93,7 @@ object Form1: TForm1
   object VisPanel: TPanel
     Left = 6
     Height = 164
-    Top = 32
+    Top = 8
     Width = 619
     Align = alBottom
     BorderSpacing.Around = 6
@@ -143,7 +143,7 @@ object Form1: TForm1
   object StatusBar1: TStatusBar
     Left = 0
     Height = 18
-    Top = 202
+    Top = 178
     Width = 631
     Panels = <>
   end

@@ -539,7 +539,7 @@ end;
 function ValidateFLACHeaderCRC(const Data: TBytes; Offset: Integer): Boolean;
 var
   P, FrameStart, HeaderEnd: Integer;
-  BlockCode, RateCode: Byte;
+  BlockCode, RateCode, Assignment, SampleCode: Byte;
   V, Extra: Integer;
   CRC: Byte;
 
@@ -570,10 +570,17 @@ begin
   BlockCode := Data[P] shr 4;
   RateCode := Data[P] and $0F;
   Inc(P);
-  if (Data[P] and 1) <> 0 then Exit; // reserved bit
+  Assignment := Data[P] shr 4;
+  SampleCode := (Data[P] shr 1) and 7;
+  if (Data[P] and 1) <> 0 then Exit;
   Inc(P);
 
-  // UTF-8 frame/sample number
+  // === Семантические проверки ===
+  if (BlockCode = 0) or (BlockCode = 15) then Exit;
+  if RateCode = 15 then Exit;
+  if SampleCode = 3 then Exit;
+  if Assignment > 10 then Exit;
+
   V := Data[P];
   if V >= 128 then
   begin
@@ -589,13 +596,11 @@ begin
   else
     Inc(P);
 
-  // Extra block size bytes
   case BlockCode of
     1, 6: Inc(P);
     7: Inc(P, 2);
   end;
 
-  // Extra sample rate bytes
   case RateCode of
     12: Inc(P);
     13, 14: Inc(P, 2);

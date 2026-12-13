@@ -13,14 +13,23 @@ uses
   Classes, Math, CHD.FLAC;
 
 type
+  TFlacSeekPoint = record
+    SampleNumber: Int64;
+    StreamOffset: Int64;
+    FrameSamples: Word;
+  end;
+
   TFLACDecoder = class(TInterfacedObject, ITuneDecoder)
   private
     FData, FBlock: TBytes;
     FInfo: TTuneInfo;
     FStart, FOffset, FBlockOffset, FDepth: Integer;
     FSampleCount, FDecoded: Int64;
+    FSeekTable: TArray<TFlacSeekPoint>;
     procedure DecodeBlock;
     function FindSync(From, ToPos: Integer): Integer;
+    function IsValidFrameAt(Offset: Integer): Boolean;
+    function SkipCorruptFrame: Boolean;
   public
     constructor Create(const Data: TBytes);
     function GetInfo: TTuneInfo;
@@ -29,9 +38,11 @@ type
     function SeekTo(Seconds: Double): Double;
   end;
 
-constructor tflacdecoder.create(const data: tbytes);
-var Last: Boolean;
-    Size: Integer;
+constructor TFLACDecoder.Create(const Data: TBytes);
+var
+  Last: Boolean;
+  Size, BlockType: Integer;
+  I: Integer;
 begin
   inherited Create;
   RequireBytes(Data, 0, 42);
@@ -49,15 +60,34 @@ begin
     raise ENotSupportedException.Create('FLAC requires mono or stereo audio with 4 to 24 bits per sample');
 
   FStart := 4;
-
   repeat
     RequireBytes(Data, FStart, 4);
     Last := (Data[FStart] and $80) <> 0;
+    BlockType := Data[FStart] and $7F;
     Size := (Integer(Data[FStart + 1]) shl 16) or (Integer(Data[FStart + 2]) shl 8) or Data[FStart + 3];
     Inc(FStart, 4);
+
+    if BlockType = 3 then
+    begin
+      SetLength(FSeekTable, Size div 18);
+      for I := 0 to High(FSeekTable) do
+      begin
+        FSeekTable[I].SampleNumber := (Int64(Data[FStart + I * 18]) shl 56) or (Int64(Data[FStart + I * 18 + 1]) shl 48) or
+                                      (Int64(Data[FStart + I * 18 + 2]) shl 40) or (Int64(Data[FStart + I * 18 + 3]) shl 32) or
+                                      (Int64(Data[FStart + I * 18 + 4]) shl 24) or (Int64(Data[FStart + I * 18 + 5]) shl 16) or
+                                      (Int64(Data[FStart + I * 18 + 6]) shl 8) or Int64(Data[FStart + I * 18 + 7]);
+        FSeekTable[I].StreamOffset := (Int64(Data[FStart + I * 18 + 8]) shl 56) or (Int64(Data[FStart + I * 18 + 9]) shl 48) or
+                                      (Int64(Data[FStart + I * 18 + 10]) shl 40) or (Int64(Data[FStart + I * 18 + 11]) shl 32) or
+                                      (Int64(Data[FStart + I * 18 + 12]) shl 24) or (Int64(Data[FStart + I * 18 + 13]) shl 16) or
+                                      (Int64(Data[FStart + I * 18 + 14]) shl 8) or Int64(Data[FStart + I * 18 + 15]);
+        FSeekTable[I].FrameSamples := (Word(Data[FStart + I * 18 + 16]) shl 8) or Data[FStart + I * 18 + 17];
+      end;
+    end;
+
     RequireBytes(Data, FStart, Size);
     Inc(FStart, Size);
   until Last;
+
   FData := Data;
   FInfo.TrackCount := 1;
   FInfo.FormatName := 'FLAC';
@@ -65,13 +95,25 @@ begin
   if FSampleCount > 0 then
     FInfo.TrackDurations := [FSampleCount / FInfo.SampleRate];
   SelectTrack(0);
-  DecodeBlock;
+  try
+    DecodeBlock;
+  except
+    on E: Exception do
+    begin
+      FBlock := nil;
+      FBlockOffset := 0;
+      if not SkipCorruptFrame then
+        FOffset := Length(FData);
+    end;
+  end;
 end;
 
 procedure TFLACDecoder.DecodeBlock;
 var
   Consumed, MaxFrames, BlockFrames, FrameBytes: Integer;
 begin
+  if FOffset >= Length(FData) then
+    raise EReadError.Create('FLAC: offset beyond data');
   FBlock := DecodeFLACFrame(FData, FOffset, FInfo.Channels, FDepth, FInfo.SampleRate, Consumed);
   Inc(FOffset, Consumed);
 
@@ -81,12 +123,10 @@ begin
     raise EReadError.Create('FLAC frame decoded to zero samples');
 
   MaxFrames := BlockFrames;
-
   if (FSampleCount <> 0) and (FDecoded + MaxFrames > FSampleCount) then
   begin
     MaxFrames := FSampleCount - FDecoded;
-    if MaxFrames < 0 then
-      MaxFrames := 0;
+    if MaxFrames < 0 then MaxFrames := 0;
     if MaxFrames < BlockFrames then
       SetLength(FBlock, MaxFrames * FrameBytes);
   end;
@@ -98,12 +138,12 @@ begin
     raise EReadError.Create('FLAC sample count differs from STREAMINFO');
 end;
 
-function tflacdecoder.getinfo: ttuneinfo;
+function TFLACDecoder.GetInfo: TTuneInfo;
 begin
   Result := FInfo;
 end;
 
-procedure tflacdecoder.selecttrack(index: integer);
+procedure TFLACDecoder.SelectTrack(Index: Integer);
 begin
   if Index <> 0 then
     raise EArgumentOutOfRangeException.Create('FLAC track index');
@@ -113,43 +153,6 @@ begin
   FDecoded := 0;
 end;
 
-function TFLACDecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
-var
-  FrameBytes: Integer;
-  Count: Int64;
-begin
-  ValidateRender(Length(Samples), Frames, FInfo.Channels);
-  Result := 0;
-  FrameBytes := FInfo.Channels * SizeOf(SmallInt);
-
-  while Result < Frames do
-  begin
-    if FBlockOffset = Length(FBlock) then
-    begin
-      // Конец файла — зацикливаем
-      if FOffset >= Length(FData) then
-      begin
-        SelectTrack(0);
-        DecodeBlock; // подготовить первый блок
-        if Length(FBlock) = 0 then
-          Break; // пустой файл — защита от вечного цикла
-        Continue;
-      end;
-      DecodeBlock;
-    end;
-
-    Count := Min(Frames - Result, (Length(FBlock) - FBlockOffset) div FrameBytes);
-    if Count <= 0 then
-      Continue;
-
-    Move(FBlock[FBlockOffset], Samples[Result * FInfo.Channels], Count * FrameBytes);
-    Inc(FBlockOffset, Count * FrameBytes);
-    Inc(Result, Count);
-  end;
-end;
-
-// Поиск валидного FLAC-кадра (sync + CRC-8 заголовка) в диапазоне [From, To).
-// Возвращает позицию первого валидного кадра или -1.
 function TFLACDecoder.FindSync(From, ToPos: Integer): Integer;
 var
   P: Integer;
@@ -161,21 +164,147 @@ begin
     while (P < ToPos - 1) and
           not ((FData[P] = $FF) and ((FData[P + 1] and $FE) = $F8)) do
       Inc(P);
-    if P >= ToPos - 1 then
-      Exit;
-    if ValidateFLACHeaderCRC(FData, P) then
-      Exit(P);
+    if P >= ToPos - 1 then Exit;
+    if ValidateFLACHeaderCRC(FData, P) then Exit(P);
     Inc(P);
   end;
 end;
 
+function TFLACDecoder.IsValidFrameAt(Offset: Integer): Boolean;
+var
+  Consumed, NextConsumed: Integer;
+  TmpBlock, NextBlock: TBytes;
+begin
+  Result := False;
+  try
+    TmpBlock := DecodeFLACFrame(FData, Offset, FInfo.Channels, FDepth, FInfo.SampleRate, Consumed);
+  except
+    Exit;
+  end;
+  if Length(TmpBlock) = 0 then Exit;
+  if Offset + Consumed >= Length(FData) then Exit(True);
+
+  try
+    NextBlock := DecodeFLACFrame(FData, Offset + Consumed, FInfo.Channels, FDepth, FInfo.SampleRate, NextConsumed);
+  except
+    Exit;
+  end;
+  Result := Length(NextBlock) > 0;
+end;
+
+function TFLACDecoder.SkipCorruptFrame: Boolean;
+var
+  P, Consumed, SavedOffset, SearchEnd: Integer;
+  TmpBlock: TBytes;
+begin
+  Result := False;
+  SavedOffset := FOffset;
+  SearchEnd := Min(Length(FData), SavedOffset + 2024 * 2024);
+  P := FindSync(SavedOffset + 1, SearchEnd);
+
+  while P >= 0 do
+  begin
+    if IsValidFrameAt(P) then
+    begin
+      try
+        TmpBlock := DecodeFLACFrame(FData, P, FInfo.Channels, FDepth, FInfo.SampleRate, Consumed);
+        if Length(TmpBlock) > 0 then
+        begin
+          FOffset := P + Consumed;
+          FBlock := TmpBlock;
+          FBlockOffset := 0;
+          Exit(True);
+        end;
+      except
+      end;
+    end;
+    P := FindSync(P + 1, SearchEnd);
+  end;
+
+  FOffset := Length(FData);
+  FBlock := nil;
+  FBlockOffset := 0;
+end;
+
+function TFLACDecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+var
+  FrameBytes: Integer;
+  Count: Int64;
+  Guard: Integer;
+begin
+  ValidateRender(Length(Samples), Frames, FInfo.Channels);
+  Result := 0;
+  FrameBytes := FInfo.Channels * SizeOf(SmallInt);
+  Guard := 0;
+
+  while Result < Frames do
+  begin
+    Inc(Guard);
+    if Guard > 1000 then
+    begin
+      FOffset := Length(FData);
+      Break;
+    end;
+
+    if FBlockOffset = Length(FBlock) then
+    begin
+      if FOffset >= Length(FData) then
+      begin
+        SelectTrack(0);
+        try
+          DecodeBlock;
+        except
+          on E: Exception do
+          begin
+            FBlock := nil;
+            FBlockOffset := 0;
+            if not SkipCorruptFrame then
+            begin
+              FOffset := Length(FData);
+              Break;
+            end;
+            Continue;
+          end;
+        end;
+        if Length(FBlock) = 0 then Break;
+        Continue;
+      end;
+
+      try
+        DecodeBlock;
+      except
+        on E: Exception do
+        begin
+          FBlock := nil;
+          FBlockOffset := 0;
+          if not SkipCorruptFrame then
+          begin
+            FOffset := Length(FData);
+            Continue;
+          end;
+        end;
+      end;
+    end;
+
+    if Length(FBlock) = 0 then Continue;
+
+    Count := Min(Frames - Result, (Length(FBlock) - FBlockOffset) div FrameBytes);
+    if Count <= 0 then Break;
+
+    Move(FBlock[FBlockOffset], Samples[Result * FInfo.Channels], Count * FrameBytes);
+    Inc(FBlockOffset, Count * FrameBytes);
+    Inc(Result, Count);
+  end;
+end;
+
+// === ИСПРАВЛЕННАЯ ВЕРСИЯ SEEKTO ===
 function TFLACDecoder.SeekTo(Seconds: Double): Double;
 var
-  TargetFrames, ConsumedFrames, Step, TargetBytes: Int64;
-  FrameBytes, P, Consumed, BlockFrames: Integer;
-  BaseSample: Int64;
-  SyncOk: Boolean;
-  HeaderBlock: TBytes;
+  TargetFrames, Step: Int64;
+  FrameBytes: Integer;
+  BestOffset, BestSample: Int64;
+  I, Guard: Integer;
+  FoundInSeekTable: Boolean;
 begin
   ValidateSeekSeconds(Seconds);
   if FInfo.SampleRate <= 0 then
@@ -185,100 +314,105 @@ begin
   end;
 
   TargetFrames := Round(Seconds * FInfo.SampleRate);
-  if FSampleCount > 0 then
-    TargetFrames := TargetFrames mod FSampleCount;
+  if (FSampleCount > 0) and (TargetFrames >= FSampleCount) then
+    TargetFrames := FSampleCount - 1;
   if TargetFrames < 0 then
     TargetFrames := 0;
 
   FrameBytes := FInfo.Channels * SizeOf(SmallInt);
-  SyncOk := False;
-  BaseSample := 0;
+  BestOffset := FStart;
+  BestSample := 0;
+  FoundInSeekTable := False;
 
-  // === БЫСТРЫЙ ПРЫЖОК по пропорциональной оценке ===
-  if (FSampleCount > 0) and (TargetFrames > 0) and (Length(FData) > FStart + 4) then
+  // 1. Используем SEEKTABLE (идеальная точность, как в CUE)
+  if Length(FSeekTable) > 0 then
   begin
-    TargetBytes := FStart + Int64(Length(FData) - FStart) * TargetFrames div FSampleCount;
-
-    // Ищем sync вперёд от оценки, максимум 256 КБ
-    P := FindSync(Integer(TargetBytes), Min(Length(FData), Integer(TargetBytes) + 256 * 1024));
-    if P < 0 then
-      // не нашли вперёд — ищем назад
-      P := FindSync(Max(FStart, Integer(TargetBytes) - 256 * 1024), Integer(TargetBytes));
-
-    if P >= 0 then
+    for I := 0 to High(FSeekTable) do
     begin
-      // Сброс состояния без потери FData
-      FOffset := P;
-      FBlock := nil;
-      FBlockOffset := 0;
-      FDecoded := 0;
-
-      // Пробуем декодировать первый кадр
-      try
-        HeaderBlock := DecodeFLACFrame(FData, FOffset, FInfo.Channels, FDepth, FInfo.SampleRate, Consumed);
-      except
-        on E: Exception do
-        begin
-          // CRC-8 прошёл, но кадр всё равно плохой — крайне редко.
-          // Откатываемся к последовательной перемотке.
-          SelectTrack(0);
-          HeaderBlock := nil;
-          Consumed := 0;
-        end;
-      end;
-
-      if Length(HeaderBlock) > 0 then
+      if (FSeekTable[I].SampleNumber <> $FFFFFFFFFFFFFFFF) and
+         (FSeekTable[I].SampleNumber <= TargetFrames) then
       begin
-        // Оценка позиции в сэмплах по байтам
-        BaseSample := Int64(FSampleCount) * (P - FStart) div (Length(FData) - FStart);
-        // Первый декодированный кадр уже «позади» — учтём его
-        BlockFrames := Length(HeaderBlock) div FrameBytes;
-        Inc(BaseSample, BlockFrames);
-        Inc(FOffset, Consumed);
-        SyncOk := True;
-      end;
+        BestOffset := FStart + FSeekTable[I].StreamOffset;
+        BestSample := FSeekTable[I].SampleNumber;
+        FoundInSeekTable := True;
+      end
+      else
+        Break; // Таблица отсортирована, дальше искать нет смысла
     end;
   end;
 
-  if not SyncOk then
+  // 2. Фолбэк: Линейная аппроксимация (если нет SEEKTABLE)
+  if not FoundInSeekTable and (FSampleCount > 0) and (TargetFrames > 0) and (Length(FData) > FStart + 4) then
   begin
-    SelectTrack(0);
-    BaseSample := 0;
+    BestOffset := FStart + Int64(Length(FData) - FStart) * TargetFrames div FSampleCount;
+    // КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: Оцениваем номер сэмпла пропорционально байтовому смещению.
+    // Это предотвращает попытку "домотать" миллионы сэмплов при ошибке VBR.
+    BestSample := Int64(FSampleCount) * (BestOffset - FStart) div (Length(FData) - FStart);
   end;
 
-  // === ДОКОРРЕКЦИЯ: декодируем до TargetFrames ===
-  ConsumedFrames := BaseSample;
-  FDecoded := BaseSample;
+  // Ограничиваем смещение допустимыми пределами
+  if BestOffset < FStart then BestOffset := FStart;
+  if BestOffset > Length(FData) - 4 then BestOffset := Length(FData) - 4;
+
+  // 3. Поиск синхронизации
+  // Сначала ищем ВПЕРЁД (предпочтительно, чтобы не уйти в прошлое при VBR)
+  FOffset := FindSync(Integer(BestOffset), Min(Length(FData), Integer(BestOffset) + 131072));
+
+  if FOffset < 0 then
+  begin
+    // Если вперёд не нашли (например, уперлись в EOF или паддинг), ищем НАЗАД
+    FOffset := FindSync(Max(FStart, Integer(BestOffset) - 262144), Integer(BestOffset));
+    if FOffset >= 0 then
+    begin
+      // Корректируем оценку сэмпла для новой, более ранней позиции
+      BestSample := Int64(FSampleCount) * (FOffset - FStart) div (Length(FData) - FStart);
+    end;
+  end;
+
+  if FOffset < 0 then
+  begin
+    // Полный провал: начинаем с начала файла
+    SelectTrack(0);
+    FDecoded := 0;
+  end
+  else
+  begin
+    FDecoded := BestSample;
+  end;
+
+  // 4. Декодируем вперёд до точного TargetFrames
   FBlock := nil;
   FBlockOffset := 0;
+  Guard := 0;
 
-  while ConsumedFrames < TargetFrames do
+  while FDecoded < TargetFrames do
   begin
+    Inc(Guard);
+    if Guard > 50000 then Break; // Защита от зависания
+
     if FBlockOffset = Length(FBlock) then
     begin
-      if FOffset >= Length(FData) then
-        Break;
+      if FOffset >= Length(FData) then Break;
       try
         DecodeBlock;
       except
-        on E: Exception do
-          Break; // повреждённый кадр — прекращаем
+        if not SkipCorruptFrame then Break;
       end;
       if Length(FBlock) = 0 then
-        Break;
+      begin
+        if FOffset >= Length(FData) then Break;
+        Continue;
+      end;
     end;
 
-    Step := Min(Int64((Length(FBlock) - FBlockOffset) div FrameBytes),
-                TargetFrames - ConsumedFrames);
-    if Step <= 0 then
-      Break;
+    Step := Min(Int64((Length(FBlock) - FBlockOffset) div FrameBytes), TargetFrames - FDecoded);
+    if Step <= 0 then Break;
 
     Inc(FBlockOffset, Step * FrameBytes);
-    Inc(ConsumedFrames, Step);
+    Inc(FDecoded, Step);
   end;
 
-  FDecoded := ConsumedFrames;
-  Result := ConsumedFrames / FInfo.SampleRate;
+  Result := FDecoded / FInfo.SampleRate;
 end;
 
 function OpenFLAC(const Data: TBytes): ITuneDecoder;

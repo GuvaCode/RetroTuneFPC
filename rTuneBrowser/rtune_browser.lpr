@@ -44,6 +44,7 @@ uses
   RetroTune.Decoder.WAV,
   RetroTune.Decoder.MP3,
   RetroTune.Decoder.FLAC,
+  RetroTune.Decoder.CUE,
   shaders;
 
 const

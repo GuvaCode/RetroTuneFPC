@@ -19,45 +19,9 @@ uses
 
 
 
-{{$mode Delphi}{$H+}
-
-uses
-  {$IFDEF UNIX}cthreads,{$ENDIF} dynlibs,
-   initc, ncurses, panel,
-  SysUtils, Classes, Math,
-  RetroTune.Decoder,
-  RetroTune.Player,
-  RetroTune.Spectrum,
-  RetroTune.Decoder.AHX,
-
-  RetroTune.Decoder.AYDumps,
-  RetroTune.Decoder.Containers,
-  RetroTune.Decoder.Digital,
-  RetroTune.Decoder.XGM,
-  RetroTune.Decoder.DSF,
-  RetroTune.Decoder.GBS,
-  RetroTune.Decoder.VGM,
-  RetroTune.Decoder.GYM,
-  RetroTune.Decoder.HES,
-  RetroTune.Decoder.KSS,
-  RetroTune.Decoder.NSF,
-  RetroTune.Decoder.NSFe,
-  RetroTune.Decoder.OPLDumps,
-  RetroTune.Decoder.ProTracker,
-  RetroTune.Decoder.PT3,
-  RetroTune.Decoder.SAA,
-  RetroTune.Decoder.SID,
-  RetroTune.Decoder.SPC,
-  RetroTune.Decoder.TRDOS,
-  RetroTune.Decoder.TurboFM,
-  RetroTune.Decoder.XM,
-  RetroTune.Decoder.ZXTrackers,
-  RetroTune.Decoder.MIDI,
-  RetroTune.Decoder.Furnace;    }
-
 
 type
-  { Главная форма приложения. }
+
 
   { TForm1 }
 
@@ -183,6 +147,9 @@ uses
   RetroTune.Decoder.MIDI,
   RetroTune.Decoder.WAV,
   RetroTune.Decoder.MP3,
+  RetroTune.Decoder.FLAC,
+  RetroTune.Decoder.OGG,
+  //RetroTune.Decoder.CUE,   ///глючная хуйня но пока оставлю
   RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
 
