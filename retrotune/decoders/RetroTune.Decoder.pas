@@ -75,6 +75,9 @@ procedure ValidateSeekSeconds(Seconds: Double);
 // actually reached. Raises on invalid streams or invalid frame counts.
 function DefaultSeekTo(const Decoder: ITuneDecoder; Seconds: Double): Double;
 
+procedure ValidateRender(Available, Frames, Channels: Integer);
+
+
 implementation
 
 uses
@@ -124,6 +127,12 @@ begin
     Frames := 4096;
   end;
   Result := Done / Info.SampleRate;
+end;
+
+procedure validaterender(available, frames, channels: integer);
+begin
+    if (Frames < 0) or (Frames > 4096) or (Channels < 1) or (Frames > Available div Channels) then
+    raise EArgumentOutOfRangeException.Create('Invalid PCM frame count (maximum 4096)');
 end;
 
 class constructor TTuneDecoders.Create;

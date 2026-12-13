@@ -42,6 +42,7 @@ uses
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
   RetroTune.Decoder.WAV,
+  RetroTune.Decoder.MP3,
   shaders;
 
 const

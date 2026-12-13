@@ -181,6 +181,8 @@ uses
   RetroTune.Decoder.XM,
   RetroTune.Decoder.ZXTrackers, //+
   RetroTune.Decoder.MIDI,
+  RetroTune.Decoder.WAV,
+  RetroTune.Decoder.MP3,
   RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
 

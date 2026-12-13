@@ -3,7 +3,7 @@
 interface
 
 uses
-  PCM.Audio.Backend;
+  PCM.Audio.Backend, PCM.Audio.platforms;
 
 // Backends implemented on this platform, regardless of library/device availability.
 function SupportedPCMAudioBackends: TPCMAudioBackendKinds;
@@ -23,7 +23,7 @@ function ListPlatformAudioDevices(Kind: TAudioDeviceKind): TArray<TAudioDevice>;
 implementation
 
 uses
-  TypInfo, PCM.Audio.Null, PCM.Audio.Platform;
+  TypInfo, PCM.Audio.Null;
 
 function SupportedPCMAudioBackends: TPCMAudioBackendKinds;
 var Backend: TPCMAudioBackendClass;

@@ -148,7 +148,6 @@ type
   private
     const
       NativeSampleClocks = 72;
-    // The YM3812 requires 12 clocks after the address and 84 after the data.
       RegisterWriteClocks = 12 + 84;
   private
     FWrites: TQueue<Word>;
@@ -191,20 +190,16 @@ end;
 procedure TVGMOPL2.GenerateNative(out Left, Right: SmallInt; Timers: Boolean);
 var Write: Word;
 begin
-  // Preserve the order of same-time VGM writes. In particular, the envelope
-  // generator must clock between a key-off and a new key-on.
   if (FClocksUntilWrite <= 0) and (FWrites.Count <> 0) then
   begin
     Write := FWrites.Dequeue;
     WriteRegister(Write shr 8, Byte(Write and $FF));
-    // Keep the fractional part of the interval while draining a burst.
     Inc(FClocksUntilWrite, RegisterWriteClocks);
   end;
   if FClocksUntilWrite > 0 then
     Dec(FClocksUntilWrite, NativeSampleClocks);
   inherited;
 end;
-
 
 function CRC32(const Data: TBytes; Offset, Count: Integer): Cardinal;
 var
@@ -223,51 +218,7 @@ begin
   end;
   Result := Result xor $FFFFFFFF;
 end;
- {
-function UnpackVGM(const Data: TBytes): TBytes;
-var Source: TBytesStream;
-    Inflate: TDecompressionStream;
-    Output: TMemoryStream;
-    Buffer: array[0..8191] of Byte;
-    N: LongInt;
-begin
-  if (Length(Data) < 2) or (Data[0] <> $1F) or (Data[1] <> $8B) then
-    Exit(Copy(Data));
-  RequireBytes(Data, 0, 18);
-  Source := TBytesStream.Create(Data);
-  try
-    Inflate := TDecompressionStream.Create(Source);
-    try
-      Output := TMemoryStream.Create;
-      try
 
-        repeat
-          N := Inflate.Read(Buffer, SizeOf(Buffer));
-          if N = 0 then
-            Break;
-          if Output.Size + N > 16 * 1024 * 1024 then
-            raise EArgumentException.Create('Decompressed VGZ exceeds 16 MiB');
-          Output.WriteBuffer(Buffer, N);
-        until False;
-        SetLength(Result, Output.Size);
-        if Length(Result) > 0 then
-          Move(Output.Memory^, Result[0], Length(Result));
-        if LE32(Data, Length(Data) - 4) <> Cardinal(Length(Result)) then
-          raise EArgumentException.Create('Invalid or truncated VGZ size trailer');
-        if Length(Result) > 0 then
-           if CRC32(Result, 0, Length(Result)) <> LE32(Data, Length(Data) - 8) then
-          //if CRC32(Data, Offset, Integer(PackedSize)) <> LE32(Data, 12) then
-            raise EArgumentException.Create('Invalid or truncated VGZ checksum');
-      finally
-        Output.Free;
-      end;
-    finally
-      Inflate.Free;
-    end;
-  finally
-    Source.Free;
-  end;
-end; }
 function UnpackVGM(const Data: TBytes): TBytes;
 var
   Source: TBytesStream;
@@ -321,6 +272,7 @@ begin
       DeleteFile(TempFile);
   end;
 end;
+
 function TVGMOPL4Memory.RAMOffset(Address: Cardinal; MemoryMode: Boolean): Cardinal;
 begin
   Result := Address - Cardinal(Length(ROM));
@@ -328,7 +280,6 @@ begin
   begin
     if (Result < $180000) or (Result >= $200000) then
       Exit(OPL4AddressSpace);
-    // MCS6 through MCS9 expose the first 128 KiB of each 512 KiB bank.
     Result := ((Result and $60000) shl 2) or (Result and $1FFFF);
     if (Length(RAM) = $40000) and (Result < $100000) then
       Result := (Result and $1FFFF) or ((Result and $80000) shr 2);
@@ -442,11 +393,10 @@ begin
   begin
     P := TableOffset(Offset + 8, 4);
     if P <> 0 then
-      for  Entry := 0 to Integer(FData[P]) - 1 do
+      for Entry := 0 to Integer(FData[P]) - 1 do
       begin
         Base := P + 1 + Entry * 4;
         Chip := Integer(FData[Base]);
-        // Linked SSG volumes apply only to chip families not supported here.
         if Chip > High(FChipGains) then
           Continue;
         Instance := FData[Base + 1] and 1;
@@ -458,8 +408,7 @@ begin
           FChipGains[Chip, Instance] := FChipGains[Chip, Instance] * (Volume and $7FFF) / 256.0
         else
         begin
-          // Absolute volumes use the VGM nominal scale for each chip family.
-           Nominal := 256;
+          Nominal := 256;
           if Chip = $00 then
             Nominal := 128
           else if Chip = $13 then
@@ -479,7 +428,6 @@ procedure OPL4WriteByte(Context: Pointer; Address: Cardinal; Value: Byte; Memory
 begin
   TVGMOPL4Memory.WriteByte(Context, Address, Value, MemoryMode);
 end;
-
 
 constructor tvgmdecoder.create(const data: tbytes);
 const
@@ -542,7 +490,6 @@ begin
   for Chip := 0 to High(FChipGains) do
     for Instance := 0 to 1 do
       FChipGains[Chip, Instance] := 1;
-  // In older versions some of these bytes are reserved, not chip clocks.
   for Offset in UnsupportedOffsets do
     if ((Offset = $10) or ((Version >= $110) and (Offset = $30)) or
       ((Version >= $151) and (Offset >= $38) and (Offset <= $74)) or
@@ -647,14 +594,14 @@ begin
     end;
   for J := 0 to 2 do
     if FOPLDual[J] then
-      for  K := 0 to 1 do
+      for K := 0 to 1 do
         FChipGains[OPLChipIDs[J], K] := 0.5;
   if FYMDual then
-    for  K := 0 to 1 do
+    for K := 0 to 1 do
       FChipGains[$12, K] := 0.5;
   if ExtraHeader <> 0 then
     ReadExtraHeader(ExtraHeader);
-  for  Kind := Low(TVGMExtraChip) to High(TVGMExtraChip) do
+  for Kind := Low(TVGMExtraChip) to High(TVGMExtraChip) do
     if (FExtraClocks[Kind, 1] <> 0) and (FSecondClocks[ExtraIDs[Kind]] <> 0) then
       FExtraClocks[Kind, 1] := FSecondClocks[ExtraIDs[Kind]];
   if FOPL4Dual then
@@ -671,25 +618,21 @@ begin
   FInfo.SampleRate := 44100;
   FInfo.Channels := 2;
   FInfo.TrackCount := 1;
-  for  J := 0 to 3 do
+  for J := 0 to 3 do
   begin
     if FClocks[J] <> 0 then
     begin
       if FInfo.Details <> '' then
         FInfo.Details := FInfo.Details + ' / ';
       case J of
-        0:
-          FInfo.Details := FInfo.Details + 'SN76489';
-        1:
-          FInfo.Details := FInfo.Details + 'YM2612';
-        2:
-          FInfo.Details := FInfo.Details + 'NES APU';
-        3:
-          FInfo.Details := FInfo.Details + 'Game Boy';
+        0: FInfo.Details := FInfo.Details + 'SN76489';
+        1: FInfo.Details := FInfo.Details + 'YM2612';
+        2: FInfo.Details := FInfo.Details + 'NES APU';
+        3: FInfo.Details := FInfo.Details + 'Game Boy';
       end;
     end;
   end;
-  for  J := 0 to 2 do
+  for J := 0 to 2 do
     if FOPLClocks[J] <> 0 then
     begin
       if FInfo.Details <> '' then
@@ -786,17 +729,17 @@ begin
   end;
   FInfo.TrackDurations := [TotalFrames / 44100.0];
   if FYMClock <> 0 then
-    for  Chip := 0 to Ord(FYMDual) do
+    for Chip := 0 to Ord(FYMDual) do
     begin
-       Clock := FYMClock;
+      Clock := FYMClock;
       if (Chip = 1) and (FSecondClocks[$12] <> 0) then
         Clock := FSecondClocks[$12];
       FYM[Chip] := TYM2149F.Create(Clock, 44100, FYMSelectHigh);
       FYM[Chip].AYModel := FYMType <> $10;
     end;
-  for  J := 0 to 2 do
+  for J := 0 to 2 do
     if FOPLClocks[J] <> 0 then
-      for  K := 0 to Ord(FOPLDual[J]) do
+      for K := 0 to Ord(FOPLDual[J]) do
       begin
         Clock := FOPLClocks[J];
         ChipID := OPLChipIDs[J];
@@ -813,8 +756,7 @@ begin
   begin
     FOPL4DefaultROM := TOPL4.LoadWaveROM;
     for Chip := 0 to Ord(FOPL4Dual) do
-    //  FOPL4[Chip] := TOPL4.Create(@FOPL4Memory[Chip], @TVGMOPL4Memory.ReadByte, @TVGMOPL4Memory.WriteByte);  // RetroTune.Decoder.VGM.pas(758,70) Error: Wrong number of parameters specified for call to "ReadByte"
-    FOPL4[Chip] := TOPL4.Create(@FOPL4Memory[Chip], @OPL4ReadByte, @OPL4WriteByte);
+      FOPL4[Chip] := TOPL4.Create(@FOPL4Memory[Chip], @OPL4ReadByte, @OPL4WriteByte);
   end;
   for Chip := 0 to 1 do
   begin
@@ -842,7 +784,7 @@ begin
 end;
 
 destructor tvgmdecoder.destroy;
-var Chip, J,K: Integer;
+var Chip, J, K: Integer;
 begin
   for Chip := 0 to 1 do
   begin
@@ -884,22 +826,18 @@ end;
 procedure tvgmdecoder.streamwrite(var stream: tvgmstream; value: byte);
 begin
   case Stream.Chip and $7F of
-    0:
-      PSGDoCommand(FPSG, Value);
+    0: PSGDoCommand(FPSG, Value);
     2:
       begin
         FMDoAddress(FFM, Stream.Port, Stream.RegisterID);
         FMDoData(FFM, Value);
       end;
-    $06:
-      FOPN[Stream.Chip shr 7].WriteRegister(Stream.RegisterID, Value);
-    $18:
-      FOKI[Stream.Chip shr 7].WriteOKI(Value);
+    $06: FOPN[Stream.Chip shr 7].WriteRegister(Stream.RegisterID, Value);
+    $18: FOKI[Stream.Chip shr 7].WriteOKI(Value);
   end;
 end;
 
-procedure tvgmdecoder.readopl4block(kind, instance, size: integer;
-  validate: boolean);
+procedure tvgmdecoder.readopl4block(kind, instance, size: integer; validate: boolean);
 var MemorySize, Start: Cardinal;
     Count: Integer;
     Memory: PVGMOPL4Memory;
@@ -917,7 +855,6 @@ begin
   Memory := @FOPL4Memory[Instance];
   if Kind = $84 then
   begin
-    // Detach from the shared YRW801 and keep any preceding blocks of this ROM.
     if (Pointer(Memory.ROM) = Pointer(FOPL4DefaultROM)) or (Length(Memory.ROM) <> Integer(MemorySize)) then
     begin
       Memory.ROM := nil;
@@ -947,7 +884,7 @@ begin
   if Size < 8 then
     raise EArgumentException.Create('Invalid VGM OKIM6295 ROM block');
   if (Size = 8) and (FOKIClocks[Instance] = 0) then
-    Exit; // Empty descriptors are also present in FM-only rips.
+    Exit;
   if FOKIClocks[Instance] = 0 then
     raise EArgumentException.Create('VGM OKIM6295 ROM has no corresponding chip');
   ROMSize := LE32(FData, FOffset);
@@ -993,7 +930,6 @@ end;
 procedure tvgmdecoder.readdacbank(bank, size: integer);
 const
   MaxExpandedBytes = 32 * 1024 * 1024;
-
 var Data, Entries: TBytes;
     Kind, OutputBits, InputBits, SubType, InputMask, OutputMask, Start: Byte;
     Offset: Word;
@@ -1001,7 +937,6 @@ var Data, Entries: TBytes;
     Table: TVGMDecompressionTable;
     At, Bits, Available, State, I, Code: Integer;
 begin
-
   if Bank < $40 then
     Data := Copy(FData, FOffset, Size)
   else
@@ -1075,7 +1010,7 @@ var
   Kind: TVGMExtraChip;
   RegisterID: Word;
   BlockSize: Cardinal;
-  Stream: PVGMStream ;
+  Stream: PVGMStream;
 begin
   if FOffset >= FEnd then
     raise EArgumentException.Create('VGM has no end command');
@@ -1083,26 +1018,16 @@ begin
   Inc(FOffset);
   Size := 0;
   case Command of
-    $31, $4F, $50:
-      Size := 1;
-    $51, $52, $53, $55, $5A, $5B, $5E, $5F, $A1, $A5, $AA, $AB, $AE, $AF, $A0, $61, $B3, $B4, $B8, $BD:
-      Size := 2;
-    $64, $D0, $D2:
-      Size := 3;
-    $90, $91, $E0:
-      Size := 4;
-    $92:
-      Size := 5;
-    $93:
-      Size := 10;
-    $94:
-      Size := 1;
-    $95:
-      Size := 4;
-    $62, $63, $66, $70..$8F:
-      ;
-    $67:
-      Size := 6;
+    $31, $4F, $50: Size := 1;
+    $51, $52, $53, $55, $5A, $5B, $5E, $5F, $A1, $A5, $AA, $AB, $AE, $AF, $A0, $61, $B3, $B4, $B8, $BD: Size := 2;
+    $64, $D0, $D2: Size := 3;
+    $90, $91, $E0: Size := 4;
+    $92: Size := 5;
+    $93: Size := 10;
+    $94: Size := 1;
+    $95: Size := 4;
+    $62, $63, $66, $70..$8F: ;
+    $67: Size := 6;
   else
     raise ENotSupportedException.CreateFmt('Unsupported VGM command $%.2x at $%x', [Command, FOffset - 1]);
   end;
@@ -1158,7 +1083,7 @@ begin
       end;
     $BD:
       begin
-         Chip := FData[P] shr 7;
+        Chip := FData[P] shr 7;
         if FExtraClocks[vcSAA, Chip] = 0 then
           raise EArgumentException.Create('VGM SAA1099 write has no corresponding chip');
         if not Validate then
@@ -1192,9 +1117,8 @@ begin
       end;
     $A0:
       begin
-         Chip := FData[P] shr 7;
-         Reg := FData[P] and $7F;
-        // High address bits do not select a PSG register.
+        Chip := FData[P] shr 7;
+        Reg := FData[P] and $7F;
         if Reg > 15 then
           Exit;
         if (FYMClock = 0) or ((Chip = 1) and not FYMDual) then
@@ -1202,7 +1126,6 @@ begin
         if not Validate then
         begin
           Value := FData[P + 1];
-          // VGM stores AY-3-8914 writes in the standard AY register order.
           if (FYMType = 4) and (Reg in [8..10]) then
           begin
             Mode := (Value shr 4) and 3;
@@ -1348,8 +1271,7 @@ begin
         else if Bank = $8B then
           ReadOKIBlock(Instance, Size, Validate)
         else if (Bank = $81) and (HeaderClock($48) = 0) and (Size >= 8) then
-          // YM2203-only conversions can retain the original OPNA ROM data.
-
+           // YM2203-only conversions can retain the original OPNA ROM data.
         else if Bank = $C2 then
         begin
           if (FClocks[2] = 0) or (Size < 2) then
@@ -1422,14 +1344,10 @@ begin
           Count := LE32(FData, P + 6);
           Stream.Looping := (FData[P + 5] and $80) <> 0;
           case FData[P + 5] and $7F of
-            1:
-              ;
-            2:
-              Count := Int64(Count) * Stream.Frequency div 1000;
-            3:
-              Count := Max(0, (Length(FBanks[Bank].Data) - Start - Stream.Base) div Stream.Step);
-            15:
-              Count := Count div Stream.Step;
+            1: ;
+            2: Count := Int64(Count) * Stream.Frequency div 1000;
+            3: Count := Max(0, (Length(FBanks[Bank].Data) - Start - Stream.Base) div Stream.Step);
+            15: Count := Count div Stream.Step;
           else
             raise ENotSupportedException.Create('Unsupported VGM stream length mode');
           end;
@@ -1480,10 +1398,10 @@ begin
   FillChar(FPSGFiltered, SizeOf(FPSGFiltered), 0);
   FNESPCM := 0;
   for J := 0 to 2 do
-    for  K := 0 to 1 do
+    for K := 0 to 1 do
       if FOPL[J, K] <> nil then
         FOPL[J, K].Reset;
-  for  Chip := 0 to 1 do
+  for Chip := 0 to 1 do
   begin
     if FYM[Chip] <> nil then
     begin
@@ -1493,12 +1411,9 @@ begin
         FYM[Chip].SetEnvelopeShift(Channel, 0);
         if FYMStereo then
           case Channel of
-            0:
-              FYM[Chip].SetPan(Channel, 1, 0);
-            1:
-              FYM[Chip].SetPan(Channel, Sqrt(0.5), Sqrt(0.5));
-            2:
-              FYM[Chip].SetPan(Channel, 0, 1);
+            0: FYM[Chip].SetPan(Channel, 1, 0);
+            1: FYM[Chip].SetPan(Channel, Sqrt(0.5), Sqrt(0.5));
+            2: FYM[Chip].SetPan(Channel, 0, 1);
           end
         else
           FYM[Chip].SetPan(Channel, 1, 1);
@@ -1512,8 +1427,6 @@ begin
       for Channel := 0 to 2 do
         FOPN[Chip].SetSSGPan(Channel, 1, 1);
     end;
-    // The hardware RESET line preserves SCC waveform RAM and latches.
-    // Replaying the file needs the chip's original power-on contents.
     FreeAndNil(FSCC[Chip]);
     if FExtraClocks[vcSCC, Chip] <> 0 then
       FSCC[Chip] := TSCC.Create;
@@ -1569,7 +1482,7 @@ end;
 
 procedure tvgmdecoder.sample(out left, right: smallint);
 const SamplePeriod = 44100 * OPL4ClocksPerSample;
-var J,K: Integer;
+var J, K: Integer;
     Stream: PVGMStream;
     PCM: array[0..0] of SmallInt;
     PSGLeft, PSGRight, Value, Chip, ChipID, Period: Integer;
@@ -1579,7 +1492,7 @@ var J,K: Integer;
     Kind: TVGMExtraChip;
     FM: Integer;
 begin
-  for  J in FStreamIDs do
+  for J in FStreamIDs do
     if FStreams[J].Active then
     begin
       Stream := @FStreams[J];
@@ -1607,14 +1520,12 @@ begin
   while FPhase[0] >= 1 do
   begin
     FPhase[0] := FPhase[0] - 1;
-
     PCM[0] := 0;
     PSGUpdate(FPSG, PCM);
     PSGLeft := 0;
     PSGRight := 0;
     for J := 0 to 3 do
     begin
-      //var Value: Integer;
       if J < 3 then
         Value := PSG_VOLUMES[FPSG.State.Tones[J].Attenuation][FPSG.State.Tones[J].OutputBit]
       else
@@ -1647,7 +1558,6 @@ begin
       if FNES.DmcDmaRequested then
         FNES.CompleteDmcDma(FNESRAM[FNES.DmcDmaAddress]);
     end;
-    //var PCM: array[0..0] of SmallInt;
     if FNES.PopSamples(PCM) > 0 then
       FNESPCM := PCM[0];
   end;
@@ -1659,22 +1569,19 @@ begin
     FGB.UpdateSound(Cycles);
     FGB.FlushPCM;
   end;
-  //var OPLLeft, OPLRight: Double;
   OPLLeft := 0;
   OPLRight := 0;
   for Chip := 0 to 1 do
     if FYM[Chip] <> nil then
     begin
-      //var L, R: SmallInt;
       FYM[Chip].Sample(L, R);
       OPLLeft := OPLLeft + L * FChipGains[$12, Chip];
       OPLRight := OPLRight + R * FChipGains[$12, Chip];
     end;
-  for  J := 0 to 2 do
-    for  K := 0 to 1 do
+  for J := 0 to 2 do
+    for K := 0 to 1 do
       if FOPL[J, K] <> nil then
       begin
-       // var L, R: SmallInt;
         FOPL[J, K].Sample(L, R);
         ChipID := OPLChipIDs[J];
         Gain := FChipGains[ChipID, K];
@@ -1694,8 +1601,6 @@ begin
   for Chip := 0 to 1 do
     if FOPL4[Chip] <> nil then
     begin
-      // The core produces one stereo sample per 768 master clocks.
-      // const SamplePeriod = 44100 * OPL4ClocksPerSample;
       Inc(FOPL4Phase[Chip], FOPL4Clocks[Chip]);
       while FOPL4Phase[Chip] >= SamplePeriod do
       begin
@@ -1708,16 +1613,14 @@ begin
       OPLRight := OPLRight + FOPL4Right[Chip] * Gain;
     end;
   for Chip := 0 to 1 do
-    for  Kind := Low(TVGMExtraChip) to High(TVGMExtraChip) do
+    for Kind := Low(TVGMExtraChip) to High(TVGMExtraChip) do
       if FExtraClocks[Kind, Chip] <> 0 then
       begin
-        //var L, R: SmallInt;
         case Kind of
           vcOPLL:
             FOPLL[Chip].Sample(L, R);
           vcOPN:
             begin
-              //var FM: Integer;
               FOPN[Chip].SampleParts(FM, L, R);
               L := EnsureRange(FM + Integer(L), -32768, 32767);
               R := EnsureRange(FM + Integer(R), -32768, 32767);
@@ -1758,40 +1661,209 @@ begin
         FFMFiltered[1] * FChipGains[$02, 0] + FNESPCM * FChipGains[$14, 0] +
         FGBPCM[1] * FChipGains[$13, 0] + OPLRight))), -32768, 32767);
 end;
-
-function tvgmdecoder.render(var samples: array of smallint; frames: integer
-  ): integer;
+{
+function tvgmdecoder.render(var samples: array of smallint; frames: integer): integer;
+var
+  Filled: Integer;
 begin
   ValidateRender(Length(Samples), Frames, 2);
   if not FReady then
     raise EInvalidOpException.Create('Select a track before rendering');
-  Result := 0;
-  while Result < Frames do
+  Filled := 0;
+
+  // === ИСПРАВЛЕНИЕ LOOP ===
+  // Гарантируем, что мы всегда заполняем запрошенное количество фреймов.
+  // Если трек заканчивается, мы перезапускаем его и продолжаем заполнение.
+  while Filled < Frames do
   begin
     while (FWait = 0) and not FEnded do
       ReadCommand(False);
+
     if FEnded then
-      Break;
-    Sample(Samples[Result * 2], Samples[Result * 2 + 1]);
-    Inc(Result);
+    begin
+      // Трек закончился. Сбрасываем состояние в начало (Loop)
+      SelectTrack(0);
+      // После сброса FWait = 0, поэтому сразу читаем первые команды
+      while (FWait = 0) and not FEnded do
+        ReadCommand(False);
+      if FEnded then
+        Break; // Защита на случай абсолютно пустого файла
+    end;
+
+    Sample(Samples[Filled * 2], Samples[Filled * 2 + 1]);
+    Inc(Filled);
     Dec(FWait);
   end;
+
+  Result := Filled;
 end;
 
-function tvgmdecoder.seekto(seconds: double): double;
+function TVGMDecoder.SeekTo(Seconds: Double): Double;
+var
+  TargetFrames, Consumed: Int64;
 begin
-  Result := DefaultSeekTo(Self, Seconds);
+  ValidateSeekSeconds(Seconds);
+
+  SelectTrack(0);
+
+  TargetFrames := Round(Seconds * 44100);
+  Consumed := 0;
+
+  while Consumed < TargetFrames do
+  begin
+    // Набираем FWait, читая команды (без рендера)
+    while (FWait = 0) and not FEnded do
+      ReadCommand(False);
+
+    if FEnded then
+    begin
+      // Достигли конца — зацикливаем
+      SelectTrack(0);
+      while (FWait = 0) and not FEnded do
+        ReadCommand(False);
+      if FEnded then
+        Break; // пустой трек — выходим
+    end;
+
+    if FWait <= TargetFrames - Consumed then
+    begin
+      Inc(Consumed, FWait);
+      FWait := 0;                 // полностью потребили ожидание
+    end
+    else
+    begin
+      // Ожидание больше оставшегося — «съедаем» только часть
+      Dec(FWait, Integer(TargetFrames - Consumed));
+      Consumed := TargetFrames;
+    end;
+  end;
+
+  Result := Consumed / 44100.0;
 end;
+ }
+
+ function TVGMDecoder.Render(var Samples: array of SmallInt; Frames: Integer): Integer;
+ var
+   Filled: Integer;
+ begin
+   ValidateRender(Length(Samples), Frames, 2);
+   if not FReady then
+     raise EInvalidOpException.Create('Select a track before rendering');
+
+   Filled := 0;
+
+   // Гарантируем заполнение буфера, обеспечивая бесшовный Loop
+   while Filled < Frames do
+   begin
+     // Читаем команды, пока не накопится задержка (FWait > 0) или не кончится файл
+     while (FWait = 0) and not FEnded do
+     begin
+       try
+         ReadCommand(False);
+       except
+         // Защита от битых файлов: если ReadCommand упал, считаем, что трек закончился
+         FEnded := True;
+       end;
+     end;
+
+     // Если достигли конца, перезапускаем трек (Loop)
+     if FEnded then
+     begin
+       SelectTrack(0);
+       while (FWait = 0) and not FEnded do
+       begin
+         try
+           ReadCommand(False);
+         except
+           FEnded := True;
+         end;
+       end;
+
+       // Если после перезапуска файл всё ещё "кончен" (например, он пустой), прерываемся
+       if FEnded then
+         Break;
+     end;
+
+     // Генерируем один сэмпл и потребляем 1 фрейм задержки
+     Sample(Samples[Filled * 2], Samples[Filled * 2 + 1]);
+     Inc(Filled);
+     Dec(FWait);
+   end;
+
+   Result := Filled;
+ end;
+
+ function TVGMDecoder.SeekTo(Seconds: Double): Double;
+ var
+   TargetFrames, Consumed: Int64;
+ begin
+   ValidateSeekSeconds(Seconds);
+
+   // Сбрасываем состояние в начало
+   SelectTrack(0);
+
+   TargetFrames := Round(Seconds * 44100);
+   Consumed := 0;
+
+   while Consumed < TargetFrames do
+   begin
+     // Набираем FWait, читая команды (без рендера аудио)
+     while (FWait = 0) and not FEnded do
+     begin
+       try
+         ReadCommand(False);
+       except
+         // Защита: прерываем чтение при ошибке, чтобы избежать вечного цикла
+         FEnded := True;
+       end;
+     end;
+
+     if FEnded then
+     begin
+       // Достигли конца — зацикливаем
+       SelectTrack(0);
+       while (FWait = 0) and not FEnded do
+       begin
+         try
+           ReadCommand(False);
+         except
+           FEnded := True;
+         end;
+       end;
+
+       // Критическая защита: если трек пуст или состоит только из команды конца, выходим
+       if FEnded then
+         Break;
+     end;
+
+     // Потребляем накопленную задержку
+     if FWait <= (TargetFrames - Consumed) then
+     begin
+       Inc(Consumed, FWait);
+       FWait := 0;                 // полностью потребили ожидание
+     end
+     else
+     begin
+       // Ожидание больше оставшегося — «съедаем» только необходимую часть
+       Dec(FWait, Integer(TargetFrames - Consumed));
+       Consumed := TargetFrames;
+     end;
+   end;
+
+   // Возвращаем фактическое время, до которого удалось перемотать
+   Result := Consumed / 44100.0;
+ end;
+
+
+
 
 function CreateVGM(const Data: TBytes): ITuneDecoder;
 begin
   Result := TVGMDecoder.Create(Data);
 end;
 
-
 initialization
   TTuneDecoders.RegisterFormat('.vgm', 'Video Game Music', CreateVGM);
   TTuneDecoders.RegisterFormat('.vgz', 'Compressed Video Game Music', CreateVGM);
 
 end.
-
