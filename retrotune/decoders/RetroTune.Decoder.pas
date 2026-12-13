@@ -180,11 +180,18 @@ end;
 
 class procedure TTuneDecoders.CheckDataSize(Size: Int64; const Extension: string);
 begin
-  if SameText(Extension, '.wav') then
+  if SameText(Extension, '.wav')  then
   begin
     if Size > 512 * 1024 * 1024 then
-      raise EArgumentException.Create('WAV file exceeds the 512 MiB limit');
+      raise EArgumentException.Create('WAV or Flac file exceeds the 512 MiB limit');
   end
+   else if SameText(Extension, '.flac')  then
+  begin
+    if Size > 1024 * 1024 * 1024 then
+      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+  end
+
+
   else if Size > 56 * 1024 * 1024 then
     raise EArgumentException.Create('Music file exceeds the 56 MiB limit');
 end;

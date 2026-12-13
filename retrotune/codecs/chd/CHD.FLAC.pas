@@ -15,6 +15,9 @@ function DecodeFLACFrame(const Source: TBytes; Offset, ChannelCount, Depth, Samp
 function SkipFLACFrame(const Source: TBytes; Offset, ChannelCount, Depth, SampleRate: Integer;
   out Consumed, BlockFrames: Integer): Boolean;
 
+function ValidateFLACHeaderCRC(const Data: TBytes; Offset: Integer): Boolean;
+
+
 implementation
 
 uses
@@ -531,6 +534,77 @@ begin
   except
     Result := False;
   end;
+end;
+
+function ValidateFLACHeaderCRC(const Data: TBytes; Offset: Integer): Boolean;
+var
+  P, FrameStart, HeaderEnd: Integer;
+  BlockCode, RateCode: Byte;
+  V, Extra: Integer;
+  CRC: Byte;
+
+  function FrameCRC8(First, Last: Integer): Byte;
+  var i, J: Integer;
+  begin
+    Result := 0;
+    for i := First to Last - 1 do
+    begin
+      Result := Result xor Data[i];
+      for J := 1 to 8 do
+        if (Result and $80) <> 0 then
+          Result := (Result shl 1) xor $07
+        else
+          Result := Result shl 1;
+    end;
+  end;
+
+begin
+  Result := False;
+  if Offset + 6 > Length(Data) then Exit;
+  if Data[Offset] <> $FF then Exit;
+  if (Data[Offset + 1] and $FE) <> $F8 then Exit;
+
+  FrameStart := Offset;
+  P := Offset + 2;
+
+  BlockCode := Data[P] shr 4;
+  RateCode := Data[P] and $0F;
+  Inc(P);
+  if (Data[P] and 1) <> 0 then Exit; // reserved bit
+  Inc(P);
+
+  // UTF-8 frame/sample number
+  V := Data[P];
+  if V >= 128 then
+  begin
+    Extra := 0;
+    while (V and $80) <> 0 do
+    begin
+      Inc(Extra);
+      V := (V shl 1) and 255;
+    end;
+    if (Extra < 2) or (Extra > 7) then Exit;
+    Inc(P, Extra);
+  end
+  else
+    Inc(P);
+
+  // Extra block size bytes
+  case BlockCode of
+    1, 6: Inc(P);
+    7: Inc(P, 2);
+  end;
+
+  // Extra sample rate bytes
+  case RateCode of
+    12: Inc(P);
+    13, 14: Inc(P, 2);
+  end;
+
+  if P >= Length(Data) then Exit;
+  HeaderEnd := P;
+  CRC := Data[P];
+  Result := FrameCRC8(FrameStart, HeaderEnd) = CRC;
 end;
 
 end.
