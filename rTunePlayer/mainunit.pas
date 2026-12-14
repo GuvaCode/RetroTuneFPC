@@ -149,6 +149,7 @@ uses
   RetroTune.Decoder.MP3,
   RetroTune.Decoder.FLAC,
   RetroTune.Decoder.OGG,
+  RetroTune.Decoder.QOA,
   //RetroTune.Decoder.CUE,   ///глючная хуйня но пока оставлю
   RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
