@@ -55,7 +55,7 @@ type
     FChipGains: array[0..40, 0..1] of Double;
     FSecondClocks: array[0..40] of Cardinal;
     FOPL2Stereo: Boolean;
-    FEnded, FReady: Boolean;
+    FEnded, FReady, FHasGD3: Boolean;
     FPSG: TPSG;
     FFM: TFM;
     FOPL: array[0..2, 0..1] of TOPLSound;
@@ -709,11 +709,19 @@ begin
     Bytes := LE32(FData, P + 8);
     if (Bytes > Cardinal(FEnd - P - 12)) or (Bytes mod 2 <> 0) then
       raise EArgumentException.Create('Invalid GD3 size');
+    // Some writers omit $66 immediately before GD3. Keep the tag outside
+    // the command stream, including command operands and data blocks.
+    FEnd := P;
+    FHasGD3 := True;
     Fields := TEncoding.Unicode.GetString(FData, P + 12, Bytes).Split([#0]);
     if Length(Fields) > 0 then
       FInfo.Title := Fields[0];
+    if (Length(Fields) > 1) and (FInfo.Title = '') then
+      FInfo.Title := Fields[1];
     if Length(Fields) > 6 then
       FInfo.Artist := Fields[6];
+    if (Length(Fields) > 7) and (FInfo.Artist = '') then
+      FInfo.Artist := Fields[7];
     if Length(Fields) > 8 then
       FInfo.CopyrightText := Fields[8];
   end;
@@ -1012,6 +1020,11 @@ var
   BlockSize: Cardinal;
   Stream: PVGMStream;
 begin
+  if (FOffset = FEnd) and FHasGD3 then
+  begin
+    FEnded := True;
+    Exit;
+  end;
   if FOffset >= FEnd then
     raise EArgumentException.Create('VGM has no end command');
   Command := FData[FOffset];
