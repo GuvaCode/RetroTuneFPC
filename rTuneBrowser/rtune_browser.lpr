@@ -14,6 +14,7 @@ uses
   RetroTune.Decoder.ProTracker,
 
   RetroTune.Decoder.AHX,
+  RetroTune.Decoder.FC,
   RetroTune.Decoder.AYDumps,
   RetroTune.Decoder.Containers,
   RetroTune.Decoder.Digital,

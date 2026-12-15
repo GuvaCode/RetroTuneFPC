@@ -81,10 +81,7 @@ var
   procedure Add(const Ext: string);
   begin
     if not Candidates.Contains(Ext) then
-    begin
-      WriteLn(ErrOutput, Format('[FindMusic] candidate: %s', [Ext]));
       Candidates.Add(Ext);
-    end;
   end;
 
   function PointerAt(P: Integer; Minimum: Integer = 0): Boolean;
@@ -133,20 +130,14 @@ begin
   Module := nil;
   Extension := '';
   Decoder := nil;
-  WriteLn(ErrOutput, Format('[FindMusic] enter, size=%d', [Length(Data)]));
-  //if (Length(Data) < 10) or (Length(Data) > 65536) then
-    if (Length(Data) < 10) or (Length(Data) > 1048576) then
-  begin
-    WriteLn(ErrOutput, '[FindMusic] size out of range, exit');
+  if (Length(Data) < 10) or (Length(Data) > 1048576) then
     Exit;
-  end;
   Candidates := TList<string>.Create;
   try
     // PT3: ищем заголовок по всему файлу (модуль может идти после плеера).
     for At := 0 to Length(Data) - 201 do
       if Signature(Data, At, 'ProTracker 3.') or Signature(Data, At, 'Vortex Tracker') then
       begin
-        WriteLn(ErrOutput, Format('[FindMusic] PT3 signature at %d', [At]));
         D := Copy(Data, At, Length(Data) - At);
         try
           Decoder := TTuneDecoders.OpenData(D, '.pt3');
@@ -183,7 +174,6 @@ begin
                     Both[Footer + 12 + I] := Ord('02TS'[I + 1]);
                   Decoder := TTuneDecoders.OpenData(Both, '.pt3');
                   D := Both;
-                  WriteLn(ErrOutput, '[FindMusic] PT3 TurboSound combined');
                   Break;
                 except
                   on E: EArgumentException do
@@ -193,22 +183,16 @@ begin
           end;
           Module := D;
           Extension := '.pt3';
-          WriteLn(ErrOutput, '[FindMusic] PT3 OK -> exit True');
           Exit(True);
         except
           on E: Exception do
-          begin
-            WriteLn(ErrOutput, Format('[FindMusic] PT3 OpenData failed: %s: %s',
-              [E.ClassName, E.Message]));
             Decoder := nil;
-          end;
         end;
       end;
 
     // MOD: магия на смещении 1080, но ищем по всему файлу (C может быть кодом плеера).
     if Length(Data) >= 1084 then
     begin
-      WriteLn(ErrOutput, '[FindMusic] scanning MOD magic...');
       for At := 0 to Length(Data) - 1084 do
       begin
         if Signature(Data, At + 1080, 'M.K.') or
@@ -225,41 +209,27 @@ begin
            Signature(Data, At + 1080, 'FA04') or
            Signature(Data, At + 1080, 'FA08') then
         begin
-          WriteLn(ErrOutput, Format('[FindMusic] MOD magic at %d (module offset %d)',
-            [At + 1080, At]));
           D := Copy(Data, At, Length(Data) - At);
-          WriteLn(ErrOutput, Format('[FindMusic] MOD OpenData size=%d', [Length(D)]));
           try
             Decoder := TTuneDecoders.OpenData(D, '.mod');
             Module := D;
             Extension := '.mod';
-            WriteLn(ErrOutput, '[FindMusic] MOD OK -> exit True');
             Exit(True);
           except
             on E: Exception do
-            begin
-              WriteLn(ErrOutput, Format('[FindMusic] MOD OpenData failed: %s: %s',
-                [E.ClassName, E.Message]));
               Decoder := nil;
-            end;
           end;
         end;
       end;
       // 15-инструментный старый MOD (ST/NT) — фолбэк.
       if (Length(Data) >= 600) and (Signature(Data, 1080, 'N.T.')) then
-      begin
-        WriteLn(ErrOutput, '[FindMusic] old MOD (N.T.) signature');
         Add('.mod');
-      end;
-    end
-    else
-      WriteLn(ErrOutput, Format('[FindMusic] too small for MOD: %d < 1084', [Length(Data)]));
+    end;
 
     // Ultimate SoundTracker (15 инструментов, без магии).
     if (Length(Data) >= 600) and (Data[470] >= 1) and (Data[470] <= 128) and
        (Data[471] <= 127) and (Data[471] < Data[470]) then
     begin
-      WriteLn(ErrOutput, '[FindMusic] UST heuristic passed, validating...');
       Valid := True;
       for I := 0 to 14 do
       begin
@@ -279,10 +249,7 @@ begin
             Break;
           end;
         if Valid then
-        begin
-          WriteLn(ErrOutput, '[FindMusic] UST OK');
           Add('.ust');
-        end;
       end;
     end;
 
@@ -293,10 +260,7 @@ begin
         $07, $08: Add('.mwm');
       end
     else if LooksLikeMBM then
-    begin
-      WriteLn(ErrOutput, '[FindMusic] LooksLikeMBM OK');
       Add('.mbm');
-    end;
 
     if Signature(Data, 0, 'PSID') or Signature(Data, 0, 'RSID') then
       Add('.sid');
@@ -339,26 +303,18 @@ begin
        (LE16(Data, 6) > LE16(Data, 4)) and (LE16(Data, 8) > LE16(Data, 6)) then
       Add('.sqt');
 
-    WriteLn(ErrOutput, Format('[FindMusic] total candidates: %d', [Candidates.Count]));
     for Ext in Candidates do
     begin
-      WriteLn(ErrOutput, Format('[FindMusic] trying %s...', [Ext]));
       try
         Decoder := TTuneDecoders.OpenData(Data, Ext);
         Module := Copy(Data);
         Extension := Ext;
-        WriteLn(ErrOutput, Format('[FindMusic] %s OK -> exit True', [Ext]));
         Exit(True);
       except
         on E: Exception do
-        begin
-          WriteLn(ErrOutput, Format('[FindMusic] %s failed: %s: %s',
-            [Ext, E.ClassName, E.Message]));
           Decoder := nil;
-        end;
       end;
     end;
-    WriteLn(ErrOutput, '[FindMusic] no match, exit False');
   finally
     Candidates.Free;
   end;
@@ -421,7 +377,6 @@ begin
       if LE32(Data, EndOffset) <> Cardinal(Sum and $FFFFFFFF) then
         raise EArgumentException.Create('Invalid SCL checksum');
       FInfo.FormatName := 'SCL';
-      WriteLn(ErrOutput, Format('[TRDOS] SCL container, entries=%d', [Entries]));
     end
     else
     begin
@@ -436,7 +391,6 @@ begin
       Cursor := 0;
       FInfo.FormatName := 'TRD';
       FInfo.Title := TextField(Data, $8F5, 8);
-      WriteLn(ErrOutput, Format('[TRDOS] TRD container, title="%s"', [FInfo.Title]));
     end;
 
     SetLength(Used, Length(Data) div 256);
@@ -482,8 +436,6 @@ begin
       AllEntries[J].BaseName := TextField(Data, Entry, 8);
       AllEntries[J].Ext := Char(Data[Entry + 8]);
       AllEntries[J].Data := FileData;
-      WriteLn(ErrOutput, Format('[TRDOS] entry %d: "%s.%s" size=%d filelen=%d',
-        [J, AllEntries[J].BaseName, AllEntries[J].Ext, Size, FileLength]));
     end;
 
     // 2. Группируем по базовому имени.
@@ -498,23 +450,18 @@ begin
       end;
       Frags.Add(I);
     end;
-    WriteLn(ErrOutput, Format('[TRDOS] groups: %d', [Groups.Count]));
 
     // 3. Для каждой группы: сначала каждый фрагмент отдельно, затем склейка C+0+1+…
     for BaseName in Groups.Keys do
     begin
       Frags := Groups[BaseName];
       GroupFound := False;
-      WriteLn(ErrOutput, Format('[TRDOS] === group "%s" (%d frags) ===', [BaseName, Frags.Count]));
 
       // 3a. Каждый фрагмент отдельно.
       for J := 0 to Frags.Count - 1 do
       begin
         if Length(AllEntries[Frags[J]].Data) = 0 then
           Continue;
-        WriteLn(ErrOutput, Format('[TRDOS]   3a try "%s.%s" size=%d',
-          [AllEntries[Frags[J]].BaseName, AllEntries[Frags[J]].Ext,
-           Length(AllEntries[Frags[J]].Data)]));
         Song := Default(TDiskSong);
         Decoder := nil;
         try
@@ -524,13 +471,11 @@ begin
             Song.Info := Decoder.GetInfo;
             Songs.Add(Song);
             GroupFound := True;
-            WriteLn(ErrOutput, Format('[TRDOS]   3a FOUND as %s', [Song.Extension]));
             Break; // нашли — склейка не нужна
           end;
         except
           on E: Exception do
-            WriteLn(ErrOutput, Format('[TRDOS]   3a FindMusic raised: %s: %s',
-              [E.ClassName, E.Message]));
+            ;
         end;
       end;
       if GroupFound then
@@ -559,8 +504,6 @@ begin
         Merged := Merged + AllEntries[Frags[J]].Data;
       end;
 
-      WriteLn(ErrOutput, Format('[TRDOS]   3b merged size=%d', [Length(Merged)]));
-
       if Length(Merged) > 0 then
       begin
         Song := Default(TDiskSong);
@@ -569,29 +512,18 @@ begin
           Found := FindMusic(Merged, Song.Data, Song.Extension, Decoder);
         except
           on E: Exception do
-          begin
-            WriteLn(ErrOutput, Format('[TRDOS]   3b FindMusic raised: %s: %s',
-              [E.ClassName, E.Message]));
             Found := False;
-          end;
         end;
         if Found then
         begin
           Song.Name := BaseName + ' (merged)';
           Song.Info := Decoder.GetInfo;
           Songs.Add(Song);
-          WriteLn(ErrOutput, Format('[TRDOS]   3b FOUND as %s', [Song.Extension]));
         end
         else
-        begin
           Inc(Skipped);
-          WriteLn(ErrOutput, '[TRDOS]   3b not found');
-        end;
       end;
     end;
-
-    WriteLn(ErrOutput, Format('[TRDOS] total songs=%d skipped=%d',
-      [Songs.Count, Skipped]));
 
     if Songs.Count = 0 then
       raise EArgumentException.Create('No supported music found in TR-DOS image');
@@ -611,7 +543,6 @@ begin
       FInfo.TrackDurations[I] := -1;
       if Length(FSongs[I].Info.TrackDurations) > 0 then
         FInfo.TrackDurations[I] := FSongs[I].Info.TrackDurations[0];
-      WriteLn(ErrOutput, Format('[TRDOS] track %d: %s', [I, FInfo.TrackNames[I]]));
     end;
     FInfo.Details := Format('%d music files; %d non-music or unsupported files',
       [FInfo.TrackCount, Skipped]);
@@ -636,7 +567,6 @@ end;
 
 procedure TTRDOSDecoder.SelectTrack(Index: Integer);
 begin
-  WriteLn(ErrOutput, Format('[TRDOS] SelectTrack(%d)', [Index]));
   if (Index < 0) or (Index >= Length(FSongs)) then
     raise EArgumentOutOfRangeException.Create('TR-DOS music file');
   FBase := TTuneDecoders.OpenData(FSongs[Index].Data, FSongs[Index].Extension);

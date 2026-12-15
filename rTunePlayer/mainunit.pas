@@ -106,7 +106,7 @@ type
     procedure OpenPlaylist(const AFileName: string);
     procedure OnPlaylistProgress(Sender: TObject; Current, Total: Integer;
       const FileName: string);
-
+    procedure SaveOpenDialogFilters(const AFileName: string);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -141,7 +141,7 @@ uses
   Retrotune.Decoder.Atari,
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
-  //RetroTune.Decoder.S3M,  // пока не реализованно, писать дохера
+  RetroTune.Decoder.S3M,  // пока не реализованно, писать дохера
   RetroTune.Decoder.XM,
   RetroTune.Decoder.ZXTrackers, //+
   RetroTune.Decoder.MIDI,
@@ -150,6 +150,7 @@ uses
   RetroTune.Decoder.FLAC,
   RetroTune.Decoder.OGG,
   RetroTune.Decoder.QOA,
+  RetroTune.Decoder.FC,
   //RetroTune.Decoder.CUE,   ///глючная хуйня но пока оставлю
   RetroTune.Decoder.Furnace; // +
 {$R *.lfm}
@@ -245,6 +246,7 @@ begin
 
   FPlaylistTabs.AddTab('Playlist 1');
   UpdateButtonStates;
+
 end;
 
 procedure TForm1.FormDestroy(Sender: TObject);
@@ -671,7 +673,7 @@ begin
   if Tab = nil then Exit;
 
   OpenDialog1.Filter := TTuneDecoders.DialogFilter;
-
+  SaveOpenDialogFilters(ExtractFilePath(ParamStr(0)) + 'decoders.txt');
   ChosenPlaylist := '';
 
   BeginModalUpdate;
@@ -778,4 +780,32 @@ begin
   Application.ProcessMessages;
 end;
 
+procedure TForm1.SaveOpenDialogFilters(const AFileName: string);
+var
+  SL: TStringList;
+  Parts: TStringList;
+  I: Integer;
+begin
+  SL := TStringList.Create;
+  Parts := TStringList.Create;
+  try
+    { OpenDialog1.Filter имеет вид:
+      'Name1|*.ext1|Name2|*.ext2|...' }
+    Parts.Delimiter := '|';
+    Parts.StrictDelimiter := True;
+    Parts.DelimitedText := OpenDialog1.Filter;
+
+    I := 0;
+    while I + 1 < Parts.Count do
+    begin
+      SL.Add(Parts[I] + '|' + Parts[I + 1]);
+      Inc(I, 2);
+    end;
+
+    SL.SaveToFile(AFileName);
+  finally
+    Parts.Free;
+    SL.Free;
+  end;
+end;
 end.

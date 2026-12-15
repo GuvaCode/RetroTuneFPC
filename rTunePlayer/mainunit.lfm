@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = 786
-  Height = 124
-  Top = 382
-  Width = 631
+  Left = 936
+  Height = 219
+  Top = 548
+  Width = 747
   Caption = 'Form1'
-  ClientHeight = 124
-  ClientWidth = 631
+  ClientHeight = 219
+  ClientWidth = 747
   Color = clForm
   Menu = MainMenu
   LCLVersion = '4.99.0.0'
@@ -23,26 +23,26 @@ object Form1: TForm1
   end
   object PnlList: TPanel
     Left = 6
-    Height = 1
-    Top = 121
-    Width = 619
+    Height = 55
+    Top = 140
+    Width = 735
     Align = alClient
     BorderSpacing.Left = 6
     BorderSpacing.Right = 6
     BorderSpacing.Bottom = 6
     BevelOuter = bvNone
     Caption = 'PnlList'
-    ClientHeight = 1
-    ClientWidth = 619
+    ClientHeight = 55
+    ClientWidth = 735
     Color = clForm
     ParentBackground = False
     ParentColor = False
     TabOrder = 1
     object Notebook1: TNotebook
       Left = 0
-      Height = 1
+      Height = 55
       Top = 0
-      Width = 619
+      Width = 735
       Align = alClient
       Color = clForm
       TabOrder = 0
@@ -52,12 +52,12 @@ object Form1: TForm1
     Left = 4
     Height = 20
     Top = 4
-    Width = 623
+    Width = 739
     Align = alTop
     BorderSpacing.Around = 4
     Caption = 'PnlPlayBack'
     ClientHeight = 20
-    ClientWidth = 623
+    ClientWidth = 739
     Color = clForm
     ParentBackground = False
     ParentColor = False
@@ -78,7 +78,7 @@ object Form1: TForm1
     Left = 6
     Height = 30
     Top = 110
-    Width = 619
+    Width = 735
     BitmapAutoScale = False
     Align = alTop
     Alignment = taLeftJustify
@@ -95,7 +95,6 @@ object Form1: TForm1
     Height = 164
     Top = -40
     Width = 619
-    Align = alBottom
     BorderSpacing.Around = 6
     BevelOuter = bvNone
     BorderStyle = bsSingle
@@ -125,14 +124,14 @@ object Form1: TForm1
     Left = 6
     Height = 74
     Top = 30
-    Width = 619
+    Width = 735
     BitmapAutoScale = False
     Align = alTop
     Alignment = taLeftJustify
     BorderSpacing.Around = 6
     Caption = 'PlayerBar'
     ClientHeight = 74
-    ClientWidth = 619
+    ClientWidth = 735
     Color = clBlack
     ParentColor = False
     TabOrder = 5
@@ -143,8 +142,8 @@ object Form1: TForm1
   object StatusBar1: TStatusBar
     Left = 0
     Height = 18
-    Top = 106
-    Width = 631
+    Top = 201
+    Width = 747
     Panels = <>
   end
   object OpenDialog1: TOpenDialog
