@@ -24,9 +24,6 @@
     </RunParams>
     <RequiredPackages>
       <Item>
-        <PackageName Value="ray4laz"/>
-      </Item>
-      <Item>
         <PackageName Value="bgracontrols"/>
       </Item>
       <Item>
@@ -50,6 +47,8 @@
     </SearchPaths>
     <Linking>
       <Debugging>
+        <GenerateDebugInfo Value="False"/>
+        <RunWithoutDebug Value="True"/>
         <DebugInfoType Value="dsDwarf3"/>
       </Debugging>
       <Options>

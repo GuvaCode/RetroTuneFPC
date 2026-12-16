@@ -35,12 +35,12 @@ begin
   Tmp := Copy(Data, 0, Length(Data));
   FMachine := TFCModule.Create(Tmp);
 
-  FInfo.Title := FMachine.Title;
+ // FInfo.Title := FMachine.Title;
   FInfo.FormatName := 'FC';
   if FMachine.Title = 'Future Composer 1.4' then
-    FInfo.Details := 'Future Composer 1.4 (AMIGA)'
+    FInfo.Details := 'Future Composer 1.4 (Amiga Paula)'
   else
-    FInfo.Details := 'Future Composer 1.0 - 1.3 (AMIGA)';
+    FInfo.Details := 'Future Composer 1.0 - 1.3 (Amiga Paula)';
   FInfo.TrackCount := 1;
   FInfo.SampleRate := FMachine.SampleRate;
   FInfo.Channels := 2;

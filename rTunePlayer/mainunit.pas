@@ -13,18 +13,10 @@ uses
   RetroTune.Player,
   RetroTune.Spectrum,
   ZXSpectrumView,
-
-
   PlaylistTabs;
 
-
-
-
 type
-
-
   { TForm1 }
-
   TForm1 = class(TForm)
     FileOpen: TFileOpen;
     ActionList: TActionList;

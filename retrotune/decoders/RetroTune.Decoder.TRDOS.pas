@@ -6,19 +6,27 @@ implementation
 
 uses
   SysUtils, Classes, Generics.Collections, RetroTune.Decoder,
-  RetroTune.Binary;
+  RetroTune.Binary, Math;
 
 type
   TDiskSong = record
     Name, Extension: string;
     Data: TBytes;
     Info: TTuneInfo;
+    StartOffset: Integer;
   end;
 
   TDiskEntry = record
     BaseName: string;
     Ext: Char;
     Data: TBytes;
+    Start: Integer;
+    Size: Integer;
+  end;
+
+  TFileRegion = record
+    Start: Integer;
+    Size: Integer;
   end;
 
   { TTRDOSDecoder }
@@ -55,7 +63,6 @@ begin
   Result := True;
 end;
 
-// TR-DOS порядок склейки: .C — первая часть (заголовок/код плеера), затем .0, .1, .2, …
 function FragmentOrder(Ext: Char): Integer;
 begin
   if Ext = 'C' then
@@ -64,6 +71,21 @@ begin
     Result := Ord(Ext) - Ord('0')
   else
     Result := 1000 + Ord(Ext);
+end;
+
+function IsInsideRegion(Offset: Integer; const Regions: TList<TFileRegion>): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to Regions.Count - 1 do
+  begin
+    if (Offset >= Regions[I].Start) and (Offset < Regions[I].Start + Regions[I].Size) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
 end;
 
 function FindMusic(const Data: TBytes; out Module: TBytes; out Extension: string;
@@ -92,7 +114,6 @@ var
     Result := (V >= Minimum) and (V < Length(Data));
   end;
 
-  // MoonBlaster 1.4 (.mbm) — без магии, структурная эвристика.
   function LooksLikeMBM: Boolean;
   var
     Start, Count, Table, PatternCount, i: Integer;
@@ -141,7 +162,6 @@ begin
         D := Copy(Data, At, Length(Data) - At);
         try
           Decoder := TTuneDecoders.OpenData(D, '.pt3');
-          // TurboSound-плееры могут содержать два PT3 без TS-футера.
           if (D[98] = $20) and not Signature(D, Length(D) - 4, '02TS') and
              not Signature(D, Length(D) - 4, '03TS') then
           begin
@@ -190,7 +210,7 @@ begin
         end;
       end;
 
-    // MOD: магия на смещении 1080, но ищем по всему файлу (C может быть кодом плеера).
+    // MOD: магия на смещении 1080, ищем по всему файлу (C может быть кодом плеера).
     if Length(Data) >= 1084 then
     begin
       for At := 0 to Length(Data) - 1084 do
@@ -221,7 +241,6 @@ begin
           end;
         end;
       end;
-      // 15-инструментный старый MOD (ST/NT) — фолбэк.
       if (Length(Data) >= 600) and (Signature(Data, 1080, 'N.T.')) then
         Add('.mod');
     end;
@@ -262,46 +281,31 @@ begin
     else if LooksLikeMBM then
       Add('.mbm');
 
-    if Signature(Data, 0, 'PSID') or Signature(Data, 0, 'RSID') then
-      Add('.sid');
-    if Signature(Data, 0, 'CHIPTUNE') then
-      Add('.chi');
-    if Signature(Data, 0, 'PSC') or Signature(Data, 0, 'PRO SOUND CREATOR') then
-      Add('.psc');
-    if (Length(Data) >= 4) and (Data[1] = Ord('G')) and (Data[2] = Ord('T')) and (Data[3] = Ord('R')) then
-      Add('.gtr');
-    if Signature(Data, 0, 'FAST TRACKER') or Signature(Data, 0, 'FastTracker') then
-      Add('.ftc');
+    if Signature(Data, 0, 'PSID') or Signature(Data, 0, 'RSID') then Add('.sid');
+    if Signature(Data, 0, 'CHIPTUNE') then Add('.chi');
+    if Signature(Data, 0, 'PSC') or Signature(Data, 0, 'PRO SOUND CREATOR') then Add('.psc');
+    if (Length(Data) >= 4) and (Data[1] = Ord('G')) and (Data[2] = Ord('T')) and (Data[3] = Ord('R')) then Add('.gtr');
+    if Signature(Data, 0, 'FAST TRACKER') or Signature(Data, 0, 'FastTracker') then Add('.ftc');
 
     if (Data[0] > 0) and (Data[0] <= 32) then
     begin
       if (Data[8] > 0) and (Data[1] < Data[8]) and (9 + Integer(Data[8]) <= Length(Data)) and
-         PointerAt(2, 9 + Integer(Data[8])) and PointerAt(4) and PointerAt(6) then
-        Add('.asc');
+         PointerAt(2, 9 + Integer(Data[8])) and PointerAt(4) and PointerAt(6) then Add('.asc');
       if (Data[7] > 0) and (8 + Integer(Data[7]) <= Length(Data)) and
-         PointerAt(1, 8 + Integer(Data[7])) and PointerAt(3) and PointerAt(5) then
-        Add('.as0');
+         PointerAt(1, 8 + Integer(Data[7])) and PointerAt(3) and PointerAt(5) then Add('.as0');
       if (Length(Data) >= 100) and (Data[1] > 0) and (Data[2] < Data[1]) and
-         PointerAt(67, 99 + Integer(Data[1])) then
-        Add('.pt1');
+         PointerAt(67, 99 + Integer(Data[1])) then Add('.pt1');
       if (Length(Data) >= 132) and (Data[1] > 0) and (Data[2] < Data[1]) and
-         PointerAt(99, 131 + Integer(Data[1])) then
-        Add('.pt2');
-      if (Length(Data) >= 27) and PointerAt(1, 27) and PointerAt(3, 27) and PointerAt(5, 27) then
-        Add('.stc');
-      if PointerAt(1, 10) and PointerAt(3, 10) and PointerAt(5, 10) and PointerAt(7, 10) then
-        Add('.stp');
+         PointerAt(99, 131 + Integer(Data[1])) then Add('.pt2');
+      if (Length(Data) >= 27) and PointerAt(1, 27) and PointerAt(3, 27) and PointerAt(5, 27) then Add('.stc');
+      if PointerAt(1, 10) and PointerAt(3, 10) and PointerAt(5, 10) and PointerAt(7, 10) then Add('.stp');
     end;
     if (Length(Data) >= 140) and PointerAt(71, 140) and PointerAt(74, 140) and
-       (Data[73] > 0) and (Data[73] < 32) then
-      Add('.psc');
-    if (Length(Data) >= 214) and (Data[69] > 0) and (Data[69] <= 32) and PointerAt(75, 214) then
-      Add('.ftc');
-    if (LE16(Data, 0) >= 8) and PointerAt(0, 8) and PointerAt(2, 8) and PointerAt(4, 8) and PointerAt(6, 8) then
-      Add('.psm');
+       (Data[73] > 0) and (Data[73] < 32) then Add('.psc');
+    if (Length(Data) >= 214) and (Data[69] > 0) and (Data[69] <= 32) and PointerAt(75, 214) then Add('.ftc');
+    if (LE16(Data, 0) >= 8) and PointerAt(0, 8) and PointerAt(2, 8) and PointerAt(4, 8) and PointerAt(6, 8) then Add('.psm');
     if (Length(Data) >= 12) and (LE16(Data, 2) >= 10) and (LE16(Data, 4) > LE16(Data, 2)) and
-       (LE16(Data, 6) > LE16(Data, 4)) and (LE16(Data, 8) > LE16(Data, 6)) then
-      Add('.sqt');
+       (LE16(Data, 6) > LE16(Data, 4)) and (LE16(Data, 8) > LE16(Data, 6)) then Add('.sqt');
 
     for Ext in Candidates do
     begin
@@ -324,6 +328,7 @@ constructor TTRDOSDecoder.Create(const Data: TBytes; SCL: Boolean);
 var
   Entries, Cursor, EntrySize, Directory, Skipped: Integer;
   Songs: TList<TDiskSong>;
+    MBMRegions: TList<TFileRegion>;
   EndOffset: Integer;
   Sum: UInt64;
   I, J: Integer;
@@ -335,18 +340,23 @@ var
   FileData: TBytes;
   Song: TDiskSong;
   Decoder: ITuneDecoder;
-  Found: Boolean;
+  Found, IsDuplicate, FoundMBM: Boolean;
   AllEntries: TArray<TDiskEntry>;
   Groups: TDictionary<string, TList<Integer>>;
   Frags: TList<Integer>;
   Merged: TBytes;
   BaseName: string;
   GroupFound: Boolean;
-
+  FileRegions: TList<TFileRegion>;
+  Region: TFileRegion;
+  FirstStart: Integer;
+  At, NextAt: Integer;
+  D: TBytes;
+  PartDecoder: ITuneDecoder;
+    MBMExt: string;
   function CompareFragIndices(const A, B: Integer): Integer;
   begin
-    Result := FragmentOrder(AllEntries[A].Ext) -
-              FragmentOrder(AllEntries[B].Ext);
+    Result := FragmentOrder(AllEntries[A].Ext) - FragmentOrder(AllEntries[B].Ext);
   end;
 
 begin
@@ -354,9 +364,12 @@ begin
   Skipped := 0;
   Songs := TList<TDiskSong>.Create;
   Groups := TDictionary<string, TList<Integer>>.Create;
+  FileRegions := TList<TFileRegion>.Create;
+    MBMRegions := TList<TFileRegion>.Create;
   try
     if SCL then
     begin
+      // ВАША ИСХОДНАЯ, ПРАВИЛЬНАЯ ЛОГИКА ДЛЯ SCL
       RequireBytes(Data, 0, 9);
       if not Signature(Data, 0, 'SINCLAIR') or (Data[8] = 0) then
         raise EArgumentException.Create('Invalid SCL header');
@@ -398,17 +411,18 @@ begin
       for I := 0 to 15 do
         Used[I] := True;
 
-    // 1. Читаем все записи каталога (точная FileLength, не Size).
+    // 1. Читаем все записи каталога
     SetLength(AllEntries, 0);
     for I := 0 to Entries - 1 do
     begin
       Entry := Directory + I * EntrySize;
       if not SCL and (Data[Entry] = 0) then
         Break;
+
       Size := Integer(Data[Entry + 13]) * 256;
       Start := Cursor;
       if SCL then
-        Inc(Cursor, Size)
+        Inc(Cursor, Size) // ВАЖНО: для SCL курсор сдвигается на Size (выровненный), а не FileLength
       else
       begin
         if Data[Entry] = 1 then
@@ -417,9 +431,11 @@ begin
           raise EArgumentException.Create('Invalid TRD sector');
         Start := (Integer(Data[Entry + 15]) * 16 + Data[Entry + 14]) * 256;
       end;
+
       RequireBytes(Data, Start, Size);
       if Size = 0 then
         Continue;
+
       if not SCL then
         for Sector := Start div 256 to (Start + Size) div 256 - 1 do
         begin
@@ -427,15 +443,19 @@ begin
             raise EArgumentException.Create('Overlapping TRD files');
           Used[Sector] := True;
         end;
+
       FileLength := Integer(LE16(Data, Entry + 11));
       if (FileLength <= 0) or (FileLength > Size) then
         FileLength := Size;
       FileData := Copy(Data, Start, FileLength);
+
       J := Length(AllEntries);
       SetLength(AllEntries, J + 1);
       AllEntries[J].BaseName := TextField(Data, Entry, 8);
       AllEntries[J].Ext := Char(Data[Entry + 8]);
       AllEntries[J].Data := FileData;
+      AllEntries[J].Start := Start;
+      AllEntries[J].Size := Size;
     end;
 
     // 2. Группируем по базовому имени.
@@ -469,7 +489,13 @@ begin
           begin
             Song.Name := AllEntries[Frags[J]].BaseName + '.' + AllEntries[Frags[J]].Ext;
             Song.Info := Decoder.GetInfo;
+            Song.StartOffset := AllEntries[Frags[J]].Start;
             Songs.Add(Song);
+
+            Region.Start := AllEntries[Frags[J]].Start;
+            Region.Size := AllEntries[Frags[J]].Size;
+            FileRegions.Add(Region);
+
             GroupFound := True;
             Break; // нашли — склейка не нужна
           end;
@@ -478,11 +504,11 @@ begin
             ;
         end;
       end;
+
       if GroupFound then
         Continue;
 
       // 3b. Склейка фрагментов C, 0, 1, 2, … (только эти расширения).
-      // Сортируем вручную по FragmentOrder (FPC без анонимных методов).
       for I := 1 to Frags.Count - 1 do
       begin
         J := I;
@@ -496,11 +522,14 @@ begin
       end;
 
       Merged := nil;
+      FirstStart := -1;
       for J := 0 to Frags.Count - 1 do
       begin
         if not ((AllEntries[Frags[J]].Ext = 'C') or
                 CharInSet(AllEntries[Frags[J]].Ext, ['0'..'9'])) then
           Continue;
+        if FirstStart = -1 then
+          FirstStart := AllEntries[Frags[J]].Start;
         Merged := Merged + AllEntries[Frags[J]].Data;
       end;
 
@@ -514,15 +543,224 @@ begin
           on E: Exception do
             Found := False;
         end;
-        if Found then
+
+        // ИСПРАВЛЕНО: merged добавляется ТОЛЬКО для MOD
+        if Found and (Song.Extension = '.mod') then
         begin
           Song.Name := BaseName + ' (merged)';
           Song.Info := Decoder.GetInfo;
+          Song.StartOffset := FirstStart;
           Songs.Add(Song);
+
+          Region.Start := FirstStart;
+          Region.Size := Length(Merged);
+          FileRegions.Add(Region);
         end
         else
           Inc(Skipped);
       end;
+    end;
+
+    // =========================================================================
+    // 4. Глобальное сканирование диска (Unallocated) с защитой от дубликатов
+    // =========================================================================
+
+    // 1. MoonBlaster (MBM/MFM/MWM)
+    At := 0;
+    while At <= Length(Data) - 6 do
+    begin
+      if (Data[At] = Ord('M')) and (Data[At+1] = Ord('B')) and (Data[At+2] = Ord('M')) and (Data[At+3] = Ord('S')) then
+      begin
+        IsDuplicate := False;
+        for I := 0 to Songs.Count - 1 do
+        begin
+          if Songs[I].StartOffset = At then
+          begin
+            IsDuplicate := True;
+            Break;
+          end;
+        end;
+
+        if not IsDuplicate then
+        begin
+          FoundMBM := False;
+          for MBMExt in ['.mbm', '.mwm', '.mfm'] do
+          begin
+            try
+              D := Copy(Data, At, Length(Data) - At);
+              Decoder := TTuneDecoders.OpenData(D, MBMExt);
+
+              Song := Default(TDiskSong);
+              Song.Name := '$Unallocated/+' + IntToStr(At);
+              Song.Extension := MBMExt;
+              Song.Data := D;
+              Song.Info := Decoder.GetInfo;
+              Song.StartOffset := At;
+              Songs.Add(Song);
+
+              Region.Start := At;
+              Region.Size := Length(D);
+              MBMRegions.Add(Region);
+
+              FoundMBM := True;
+              Break;
+            except
+              on E: Exception do
+                ;
+            end;
+          end;
+
+          if FoundMBM then
+            At := At + 6
+          else
+            Inc(At);
+          Continue;
+        end;
+      end;
+      Inc(At);
+    end;
+
+
+
+    // 2. E-Tracker (COP) - пропускаем сигнатуры внутри MBM-регионов
+       At := 0;
+       while At <= Length(Data) - 19 do
+       begin
+         if (Data[At] = Ord('E')) and (Data[At+1] = Ord('T')) and (Data[At+2] = Ord('r')) then
+         begin
+           if Signature(Data, At, 'ETracker (C) BY ESI') then
+           begin
+             if IsInsideRegion(At, MBMRegions) then
+             begin
+               Inc(At);
+               Continue;
+             end;
+
+             IsDuplicate := False;
+             for I := 0 to Songs.Count - 1 do
+             begin
+               if Songs[I].StartOffset = At then
+               begin
+                 IsDuplicate := True;
+                 Break;
+               end;
+             end;
+
+             if not IsDuplicate then
+             begin
+               NextAt := At + 19;
+               while NextAt <= Length(Data) - 19 do
+               begin
+                 if (Data[NextAt] = Ord('E')) and (Data[NextAt+1] = Ord('T')) and
+                    Signature(Data, NextAt, 'ETracker (C) BY ESI') then
+                   Break;
+                 Inc(NextAt);
+               end;
+               if NextAt > Length(Data) - 19 then
+                 NextAt := Length(Data);
+
+               Start := At;
+               if Start >= 10 then Dec(Start, 10);
+
+               D := Copy(Data, Start, NextAt - Start);
+
+               try
+                 PartDecoder := TTuneDecoders.OpenData(D, '.cop');
+                 Song := Default(TDiskSong);
+                 Song.Name := '$Unallocated/+' + IntToStr(Start);
+                 Song.Extension := '.cop';
+                 Song.Data := D;
+                 Song.Info := PartDecoder.GetInfo;
+                 Song.StartOffset := Start;
+                 Songs.Add(Song);
+               except
+                 on E: Exception do
+                   ;
+               end;
+
+               At := NextAt;
+               Continue;
+             end;
+           end;
+         end;
+         Inc(At);
+       end;
+
+
+    // ProTracker 3.x / Vortex Tracker (PT3)
+    At := 0;
+    while At <= Length(Data) - 201 do
+    begin
+      if (Data[At] = Ord('P')) and (Data[At+1] = Ord('r')) and (Data[At+2] = Ord('o')) then
+      begin
+        if Signature(Data, At, 'ProTracker 3.') or Signature(Data, At, 'Vortex Tracker') then
+        begin
+          if not IsInsideRegion(At, FileRegions) then
+          begin
+            try
+              D := Copy(Data, At, Length(Data) - At);
+              Decoder := TTuneDecoders.OpenData(D, '.pt3');
+
+              Song := Default(TDiskSong);
+              Song.Name := '$Unallocated/+' + IntToStr(At);
+              Song.Extension := '.pt3';
+              Song.Data := D;
+              Song.Info := Decoder.GetInfo;
+              Song.StartOffset := At;
+              Songs.Add(Song);
+
+              Region.Start := At;
+              Region.Size := Length(D);
+              FileRegions.Add(Region);
+            except
+              on E: Exception do
+                ;
+            end;
+          end;
+          Inc(At);
+          Continue;
+        end;
+      end;
+      Inc(At);
+    end;
+
+    // MOD
+    At := 0;
+    while At <= Length(Data) - 1084 do
+    begin
+      if (Data[At+1080] = Ord('M')) and (Data[At+1081] = Ord('.')) and (Data[At+1082] = Ord('K')) and (Data[At+1083] = Ord('.')) then
+      begin
+        if Signature(Data, At + 1080, 'M.K.') or Signature(Data, At + 1080, 'M!K!') or
+           Signature(Data, At + 1080, '4CHN') or Signature(Data, At + 1080, '6CHN') or
+           Signature(Data, At + 1080, '8CHN') then
+        begin
+          if not IsInsideRegion(At, FileRegions) then
+          begin
+            try
+              D := Copy(Data, At, Length(Data) - At);
+              Decoder := TTuneDecoders.OpenData(D, '.mod');
+
+              Song := Default(TDiskSong);
+              Song.Name := '$Unallocated/+' + IntToStr(At);
+              Song.Extension := '.mod';
+              Song.Data := D;
+              Song.Info := Decoder.GetInfo;
+              Song.StartOffset := At;
+              Songs.Add(Song);
+
+              Region.Start := At;
+              Region.Size := Length(D);
+              FileRegions.Add(Region);
+            except
+              on E: Exception do
+                ;
+            end;
+          end;
+          At := At + 1084;
+          Continue;
+        end;
+      end;
+      Inc(At);
     end;
 
     if Songs.Count = 0 then
@@ -551,6 +789,8 @@ begin
     for Frags in Groups.Values do
       Frags.Free;
     Groups.Free;
+    FileRegions.Free;
+        MBMRegions.Free;
     Songs.Free;
   end;
 end;

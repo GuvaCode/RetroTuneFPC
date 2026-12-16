@@ -1,5 +1,5 @@
 ﻿unit Audio.MP3.Huffman;
-{$mode Delphi}{$H+}
+{$mode Delphi}{$H+}{$R-}
 {$POINTERMATH ON}
 
 interface
@@ -226,7 +226,7 @@ begin
   sfb := gr_info.sfbtab;
 
   bs_next_ptr := bs.buf + (bs.pos shr 3);
-  bs_cache := ((((Cardinal(PByteArray(bs_next_ptr)[0]) * 256 +
+  bs_cache := ((((Cardinal(PByteArray(bs_next_ptr)[0]) * 256 + // ошибка проверки дипозона
     Cardinal(PByteArray(bs_next_ptr)[1])) * 256 +
     Cardinal(PByteArray(bs_next_ptr)[2])) * 256 +
     Cardinal(PByteArray(bs_next_ptr)[3])) shl (bs.pos and 7));

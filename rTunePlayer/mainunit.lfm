@@ -1,11 +1,11 @@
 object Form1: TForm1
-  Left = 936
-  Height = 219
-  Top = 548
-  Width = 747
+  Left = 558
+  Height = 272
+  Top = 235
+  Width = 737
   Caption = 'Form1'
-  ClientHeight = 219
-  ClientWidth = 747
+  ClientHeight = 272
+  ClientWidth = 737
   Color = clForm
   Menu = MainMenu
   LCLVersion = '4.99.0.0'
@@ -23,26 +23,26 @@ object Form1: TForm1
   end
   object PnlList: TPanel
     Left = 6
-    Height = 55
+    Height = 108
     Top = 140
-    Width = 735
+    Width = 725
     Align = alClient
     BorderSpacing.Left = 6
     BorderSpacing.Right = 6
     BorderSpacing.Bottom = 6
     BevelOuter = bvNone
     Caption = 'PnlList'
-    ClientHeight = 55
-    ClientWidth = 735
+    ClientHeight = 108
+    ClientWidth = 725
     Color = clForm
     ParentBackground = False
     ParentColor = False
     TabOrder = 1
     object Notebook1: TNotebook
       Left = 0
-      Height = 55
+      Height = 108
       Top = 0
-      Width = 735
+      Width = 725
       Align = alClient
       Color = clForm
       TabOrder = 0
@@ -52,12 +52,12 @@ object Form1: TForm1
     Left = 4
     Height = 20
     Top = 4
-    Width = 739
+    Width = 729
     Align = alTop
     BorderSpacing.Around = 4
     Caption = 'PnlPlayBack'
     ClientHeight = 20
-    ClientWidth = 739
+    ClientWidth = 729
     Color = clForm
     ParentBackground = False
     ParentColor = False
@@ -78,7 +78,7 @@ object Form1: TForm1
     Left = 6
     Height = 30
     Top = 110
-    Width = 735
+    Width = 725
     BitmapAutoScale = False
     Align = alTop
     Alignment = taLeftJustify
@@ -124,14 +124,14 @@ object Form1: TForm1
     Left = 6
     Height = 74
     Top = 30
-    Width = 735
+    Width = 725
     BitmapAutoScale = False
     Align = alTop
     Alignment = taLeftJustify
     BorderSpacing.Around = 6
     Caption = 'PlayerBar'
     ClientHeight = 74
-    ClientWidth = 735
+    ClientWidth = 725
     Color = clBlack
     ParentColor = False
     TabOrder = 5
@@ -142,8 +142,8 @@ object Form1: TForm1
   object StatusBar1: TStatusBar
     Left = 0
     Height = 18
-    Top = 201
-    Width = 747
+    Top = 254
+    Width = 737
     Panels = <>
   end
   object OpenDialog1: TOpenDialog
