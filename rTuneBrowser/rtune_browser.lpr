@@ -6,48 +6,53 @@ uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   {$IFDEF WINDOWS}Windows,{$ENDIF}
   Classes, SysUtils, CustApp, Math, Dynlibs, font_tool, Amiga.ProTracker,
-  raylib, raymath,
+  raylib, raymath, shaders,
   RetroTune.Decoder,
   RetroTune.Player,
   RetroSpectrumView,
   RetroTune.Spectrum,
-  RetroTune.Decoder.ProTracker,
-
-  RetroTune.Decoder.AHX,
-  RetroTune.Decoder.FC,
-  RetroTune.Decoder.AYDumps,
-  RetroTune.Decoder.Containers,
-  RetroTune.Decoder.Digital,
-  RetroTune.Decoder.DSF,
-  RetroTune.Decoder.GBS,
-  RetroTune.Decoder.VGM,
-  RetroTune.Decoder.GYM,
-  RetroTune.Decoder.HES,
-  RetroTune.Decoder.KSS,
+  // --- Консольные чиптюн-форматы ---
   RetroTune.Decoder.NSF,
   RetroTune.Decoder.NSFe,
-  RetroTune.Decoder.OPLDumps,
-
-  RetroTune.Decoder.PT3,
-  RetroTune.Decoder.SAA,
-  RetroTune.Decoder.SID,
   RetroTune.Decoder.SPC,
-  RetroTune.Decoder.TRDOS,
-  RetroTune.Decoder.TurboFM,
-  RetroTune.Decoder.XM,
+  RetroTune.Decoder.HES,
+  RetroTune.Decoder.GBS,
+  RetroTune.Decoder.KSS,
+  RetroTune.Decoder.VGM,
   RetroTune.Decoder.XGM,
+  RetroTune.Decoder.GYM,
+  RetroTune.Decoder.DSF,
+  // --- Домашние компьютеры ---
+  RetroTune.Decoder.SID,
   Retrotune.Decoder.Atari,
+  RetroTune.Decoder.AYDumps,
+  RetroTune.Decoder.SAA,
+  RetroTune.Decoder.TRDOS,
   RetroTune.Decoder.ZXTrackers,
-  RetroTune.Decoder.MIDI,
-  RetroTune.Decoder.Furnace,
+  RetroTune.Decoder.TurboFM,
   RetroTune.Decoder.MoonBlaster,
   RetroTune.Decoder.MoonBlasterWave,
+  // --- Контейнеры ---
+  RetroTune.Decoder.Containers,
+  // --- Трекерные модули ---
+  RetroTune.Decoder.ProTracker,
+  RetroTune.Decoder.PT3,
+  RetroTune.Decoder.XM,
+  RetroTune.Decoder.FC,
+  // RetroTune.Decoder.S3M,        // TODO
+  RetroTune.Decoder.Furnace,
+  RetroTune.Decoder.OPLDumps,
+  RetroTune.Decoder.AHX,
+  // --- Цифровое аудио ---
+  RetroTune.Decoder.Digital,
   RetroTune.Decoder.WAV,
   RetroTune.Decoder.MP3,
   RetroTune.Decoder.FLAC,
   RetroTune.Decoder.OGG,
   RetroTune.Decoder.QOA,
-  shaders;
+  // --- MIDI / синтез ---
+  RetroTune.Decoder.MIDI;
+
 
 const
   AppTitle = 'RetroTune Browser (Raylib + Shader Viz)';
@@ -656,20 +661,15 @@ begin
 end;
 
 procedure TRayApplication.LoadAndPlayFile(const FilePath: string);
-var
-  Data: TBytes;
-  Ext: string;
 begin
   PlayerError := '';
   try
     HidePlayer;
-    Ext := ExtractFileExt(FilePath);
-    Data := TTuneDecoders.ReadData(FilePath);
-    Decoder := TTuneDecoders.OpenData(Data, Ext);
+    Decoder := TTuneDecoders.Open(FilePath);
 
     if Decoder = nil then
     begin
-      PlayerError := 'Unsupported format: ' + Ext;
+      PlayerError := 'Unsupported format: ' + ExtractFileExt(FilePath);
       PlayerVisible := True;
       Exit;
     end;

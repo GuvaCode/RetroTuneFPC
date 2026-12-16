@@ -23,12 +23,6 @@
     <RunParams>
       <FormatVersion Value="2"/>
     </RunParams>
-    <Units>
-      <Unit>
-        <Filename Value="rtunencurses.lpr"/>
-        <UnitName Value="rtune_browser"/>
-      </Unit>
-    </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
@@ -37,11 +31,13 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/trackers/amiga"/>
+      <OtherUnitFiles Value="../retrotune/common;../retrotune/decoders;../retrotune/hardware/c64;../retrotune/hardware/dc;../retrotune/hardware/gb;../retrotune/hardware/hw;../retrotune/hardware/md;../retrotune/hardware/msx;../retrotune/hardware/nes;../retrotune/hardware/pce;../retrotune/hardware/snes;../retrotune/hardware/at5200;../retrotune/pcm_audio;../retrotune/playback;../retrotune/synthesis;../retrotune/trackers;../retrotune/codecs/chd;../retrotune/codecs/mp3;../retrotune/codecs/vorbis;../retrotune/trackers/amiga"/>
       <UnitOutputDirectory Value="../temp/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>
       <Debugging>
+        <GenerateDebugInfo Value="False"/>
+        <RunWithoutDebug Value="True"/>
         <DebugInfoType Value="dsDwarf3"/>
       </Debugging>
     </Linking>
