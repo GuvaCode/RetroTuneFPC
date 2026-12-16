@@ -402,9 +402,11 @@ begin
 
   try
     try
-      Decoder := TTuneDecoders.OpenData(
+    {  Decoder := TTuneDecoders.OpenData(
         TTuneDecoders.ReadData(FFileName),
-        ExtractFileExt(FFileName));
+        ExtractFileExt(FFileName));  }
+        Decoder := TTuneDecoders.Open(FFileName);
+
     except
       on E: Exception do Exit;
     end;
@@ -1322,7 +1324,9 @@ var
 begin
   try
     Ext := ExtractFileExt(AFileName);
-    Decoder := TTuneDecoders.OpenData(TTuneDecoders.ReadData(AFileName), Ext);
+    Decoder := TTuneDecoders.Open(AFileName);
+
+    //Decoder := TTuneDecoders.OpenData(TTuneDecoders.ReadData(AFileName), Ext);
   except
     on E: Exception do
     begin

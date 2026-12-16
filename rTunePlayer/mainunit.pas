@@ -399,17 +399,18 @@ var
   OldTab: TPlaylistTab;
   Decoder: ITuneDecoder;
   Info: TTuneInfo;
-  Data: TBytes;
-  Ext: string;
+  //Data: TBytes;
+  //Ext: string;
 begin
   if FInLoadAndPlay then Exit;
   if ATab = nil then Exit;
   FInLoadAndPlay := True;
   try
     try
-      Ext := ExtractFileExt(AFileName);
-      Data := TTuneDecoders.ReadData(AFileName);
-      Decoder := TTuneDecoders.OpenData(Data, Ext);
+     // Ext := ExtractFileExt(AFileName);
+     // Data := TTuneDecoders.ReadData(AFileName);
+     // Decoder := TTuneDecoders.OpenData(Data, Ext);
+     Decoder := TTuneDecoders.Open(AFileName);
     except
       on E: Exception do
       begin

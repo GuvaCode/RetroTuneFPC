@@ -1,14 +1,14 @@
 object Form1: TForm1
   Left = 558
-  Height = 272
+  Height = 248
   Top = 235
   Width = 737
   Caption = 'Form1'
-  ClientHeight = 272
+  ClientHeight = 248
   ClientWidth = 737
   Color = clForm
   Menu = MainMenu
-  LCLVersion = '4.99.0.0'
+  LCLVersion = '5.99.0.0'
   OnCreate = FormCreate
   object TrackBar1: TTrackBar
     Left = 8
@@ -23,7 +23,7 @@ object Form1: TForm1
   end
   object PnlList: TPanel
     Left = 6
-    Height = 108
+    Height = 84
     Top = 140
     Width = 725
     Align = alClient
@@ -32,7 +32,7 @@ object Form1: TForm1
     BorderSpacing.Bottom = 6
     BevelOuter = bvNone
     Caption = 'PnlList'
-    ClientHeight = 108
+    ClientHeight = 84
     ClientWidth = 725
     Color = clForm
     ParentBackground = False
@@ -40,7 +40,7 @@ object Form1: TForm1
     TabOrder = 1
     object Notebook1: TNotebook
       Left = 0
-      Height = 108
+      Height = 84
       Top = 0
       Width = 725
       Align = alClient
@@ -142,7 +142,7 @@ object Form1: TForm1
   object StatusBar1: TStatusBar
     Left = 0
     Height = 18
-    Top = 254
+    Top = 230
     Width = 737
     Panels = <>
   end

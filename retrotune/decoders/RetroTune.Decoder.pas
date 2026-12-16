@@ -1,5 +1,7 @@
 ﻿unit RetroTune.Decoder;
+
 {$mode Delphi}{$H+}
+
 interface
 
 uses
@@ -14,28 +16,19 @@ type
     Title, Artist, CopyrightText, FormatName, Details: string;
     TrackCount, DefaultTrack, SampleRate, Channels: Integer;
     TrackNames: TArray<string>;
-    // Seconds per logical track; missing entries / negative values mean unknown.
     TrackDurations: TArray<Double>;
     Metadata: TArray<TTuneMetadataField>;
   end;
 
-  // Decoder methods run exclusively on the playback thread after creation.
-  // PCM is interleaved signed 16-bit; counts and return values are FRAMES.
-  // SelectTrack uses a zero-based index and resets the stream to its beginning.
-  // Render returns 0 at EOF, allowing formats with finite tracks in the future.
   ITuneDecoder = interface
     ['{B678AC92-52F7-49E6-8CA2-DB39B96BD14E}']
     function GetInfo: TTuneInfo;
     procedure SelectTrack(Index: Integer);
     function Render(var Samples: array of SmallInt; Frames: Integer): Integer;
-    // NEW: Silent seek. Advances emulation state to Seconds without producing
-    // PCM. Returns the actual position reached (<= Seconds if the track ends
-    // first). Decoders without a fast path may call DefaultSeekTo(Self, ...).
     function SeekTo(Seconds: Double): Double;
   end;
 
   TTuneDataLoader = function(const Path: string; const Data: TBytes): TBytes;
-
   TTuneDecoderFactory = function(const Data: TBytes): ITuneDecoder;
 
   TTuneFormatInfo = record
@@ -56,27 +49,24 @@ type
   public
     class constructor Create;
     class destructor Destroy;
-    // Register during unit initialization, before any player is started.
+
     class procedure RegisterFormat(const Extension, Description: string; Factory: TTuneDecoderFactory);
     class procedure RegisterDataLoader(const Extension: string; Loader: TTuneDataLoader);
+
     class function ReadData(const Path: string): TBytes;
+
+    class function GetEffectiveExtension(const Path: string): string; static; // для проверки riff контеинера на мп3 и если еще какие траблы по сигнатуре придеься определять
     class function Open(const Path: string): ITuneDecoder;
+
     class function OpenData(const Data: TBytes; const Extension: string): ITuneDecoder;
     class function DialogFilter: string;
     class function SupportedFormats: TArray<TTuneFormatInfo>;
   end;
 
-// NEW: shared helpers for decoder implementations.
-// Raises on NaN / Inf / negative / > 24h. Safe to call on the worker thread.
 procedure ValidateSeekSeconds(Seconds: Double);
-
-// NEW: universal slow seek used by decoders without a dedicated fast path.
-// Drives the decoder via Render in small blocks and returns the position
-// actually reached. Raises on invalid streams or invalid frame counts.
 function DefaultSeekTo(const Decoder: ITuneDecoder; Seconds: Double): Double;
-
 procedure ValidateRender(Available, Frames, Channels: Integer);
-
+function ExtractFileSignatureExt(const AFileName: string): string;
 
 implementation
 
@@ -84,7 +74,7 @@ uses
   System.IOUtils, Classes, Generics.Defaults, Math;
 
 const
-  MaxSeekSeconds = 86400.0; // 24 hours, same limit as TTunePlayer
+  MaxSeekSeconds = 86400.0;
 
 threadvar
   DecoderDepth: Integer;
@@ -129,10 +119,65 @@ begin
   Result := Done / Info.SampleRate;
 end;
 
-procedure validaterender(available, frames, channels: integer);
+procedure ValidateRender(Available, Frames, Channels: Integer);
 begin
-    if (Frames < 0) or (Frames > 4096) or (Channels < 1) or (Frames > Available div Channels) then
+  if (Frames < 0) or (Frames > 4096) or (Channels < 1) or (Frames > Available div Channels) then
     raise EArgumentOutOfRangeException.Create('Invalid PCM frame count (maximum 4096)');
+end;
+
+function ExtractFileSignatureExt(const AFileName: string): string;
+var
+  Stream: TFileStream;
+  Header: array[0..255] of Byte;
+  BytesRead: Integer;
+  i: Integer;
+  FormatTag: Word;
+begin
+  Result := '';
+
+  if not FileExists(AFileName) then
+    Exit;
+
+  try
+    Stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+    try
+      BytesRead := Stream.Read(Header, SizeOf(Header));
+      if BytesRead < 12 then
+        Exit;
+
+      // 1. MP3: ID3v2 или сырой MPEG frame
+      if (Header[0] = Ord('I')) and (Header[1] = Ord('D')) and (Header[2] = Ord('3')) then
+        Exit('mp3');
+
+      if (Header[0] = $FF) and ((Header[1] and $E0) = $E0) then
+        Exit('mp3');
+
+      // 2. RIFF WAVE
+      if (Header[0] = Ord('R')) and (Header[1] = Ord('I')) and
+         (Header[2] = Ord('F')) and (Header[3] = Ord('F')) and
+         (Header[8] = Ord('W')) and (Header[9] = Ord('A')) and
+         (Header[10] = Ord('V')) and (Header[11] = Ord('E')) then
+      begin
+        for i := 12 to BytesRead - 8 do
+        begin
+          if (Header[i] = Ord('f')) and (Header[i+1] = Ord('m')) and
+             (Header[i+2] = Ord('t')) and (Header[i+3] = Ord(' ')) then
+          begin
+            FormatTag := Header[i+8] or (Header[i+9] shl 8);
+            if FormatTag = $0055 then
+              Exit('mp3')
+            else
+              Exit('wav');
+          end;
+        end;
+        Exit('wav');
+      end;
+    finally
+      Stream.Free;
+    end;
+  except
+    Result := '';
+  end;
 end;
 
 class constructor TTuneDecoders.Create;
@@ -162,8 +207,9 @@ begin
 end;
 
 class procedure TTuneDecoders.RegisterDataLoader(const Extension: string; Loader: TTuneDataLoader);
-var I: Integer;
-    Entry: TTuneDecoderRegistration;
+var
+  I: Integer;
+  Entry: TTuneDecoderRegistration;
 begin
   if not Assigned(Loader) then
     raise EArgumentException.Create('Invalid music data loader');
@@ -180,55 +226,77 @@ end;
 
 class procedure TTuneDecoders.CheckDataSize(Size: Int64; const Extension: string);
 begin
-  if SameText(Extension, '.wav')  then
+  if SameText(Extension, '.wav') then
   begin
     if Size > 512 * 1024 * 1024 then
-      raise EArgumentException.Create('WAV or Flac file exceeds the 512 MiB limit');
+      raise EArgumentException.Create('WAV file exceeds the 512 MiB limit');
   end
-   else if SameText(Extension, '.flac')  then
+  else if SameText(Extension, '.flac') then
   begin
     if Size > 1024 * 1024 * 1024 then
-      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+      raise EArgumentException.Create('FLAC file exceeds the 1 GiB limit');
   end
-   else if SameText(Extension, '.cue')  then
+  else if SameText(Extension, '.cue') then
   begin
     if Size > 1024 * 1024 * 1024 then
-      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+      raise EArgumentException.Create('CUE file exceeds the 1 GiB limit');
   end
-   else if SameText(Extension, '.mp3')  then
+  else if SameText(Extension, '.mp3') then
   begin
     if Size > 1024 * 1024 * 1024 then
-      raise EArgumentException.Create('flac file exceeds the 512 MiB limit');  // может быть очень большим
+      raise EArgumentException.Create('MP3 file exceeds the 1 GiB limit');
   end
   else if Size > 16 * 1024 * 1024 then
-    raise EArgumentException.Create('Music file exceeds the 56 MiB limit');
+    raise EArgumentException.Create('Music file exceeds the 16 MiB limit');
+end;
+
+class function TTuneDecoders.GetEffectiveExtension(const Path: string): string;
+var
+  SigExt: string;
+begin
+  SigExt := ExtractFileSignatureExt(Path);
+
+  if SigExt <> '' then
+  begin
+    if SigExt[1] <> '.' then
+      Result := '.' + SigExt
+    else
+      Result := SigExt;
+  end
+  else
+    Result := ExtractFileExt(Path);
 end;
 
 class function TTuneDecoders.ReadData(const Path: string): TBytes;
-var Input: TFileStream;
-    Entry: TTuneDecoderRegistration;
+var
+  Input: TFileStream;
+  Entry: TTuneDecoderRegistration;
+  EffectiveExt: string;
 begin
+  EffectiveExt := GetEffectiveExtension(Path);
+
   Input := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
-    CheckDataSize(Input.Size, ExtractFileExt(Path));
+    CheckDataSize(Input.Size, EffectiveExt);
     SetLength(Result, Integer(Input.Size));
     if Length(Result) > 0 then
       Input.ReadBuffer(Result[0], Length(Result));
   finally
     Input.Free;
   end;
+
   for Entry in FFormats do
-    if SameText(ExtractFileExt(Path), Entry.Extension) and Assigned(Entry.DataLoader) then
+    if SameText(EffectiveExt, Entry.Extension) and Assigned(Entry.DataLoader) then
     begin
       Result := Entry.DataLoader(Path, Result);
-      CheckDataSize(Length(Result), Entry.Extension);
+      CheckDataSize(Length(Result), EffectiveExt);
       Break;
     end;
 end;
 
 class function TTuneDecoders.Open(const Path: string): ITuneDecoder;
 begin
-  Result := OpenData(ReadData(Path), ExtractFileExt(Path));
+  Result := OpenData(ReadData(Path), GetEffectiveExtension(Path));
 end;
 
 class function TTuneDecoders.OpenData(const Data: TBytes; const Extension: string): ITuneDecoder;
@@ -253,7 +321,8 @@ begin
 end;
 
 class function TTuneDecoders.SupportedFormats: TArray<TTuneFormatInfo>;
-var I: Integer;
+var
+  I: Integer;
 begin
   SetLength(Result, FFormats.Count);
   for I := 0 to FFormats.Count - 1 do
