@@ -37,6 +37,7 @@ uses
   // --- Трекерные модули ---
   RetroTune.Decoder.ProTracker,
   RetroTune.Decoder.PT3,
+
   RetroTune.Decoder.XM,
   RetroTune.Decoder.FC,
   // RetroTune.Decoder.S3M,        // TODO

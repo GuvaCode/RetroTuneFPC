@@ -5,12 +5,12 @@ interface
 implementation
 
 uses
-  SysUtils, Math, RetroTune.Decoder, RetroTune.Binary,
-  RetroTune.Compression.LH5, HW.Sound.YM2149;
+  Classes, SysUtils, Math, RetroTune.Decoder, RetroTune.Binary,
+  RetroTune.Compression.LH5, HW.Sound.YM2149, zstream;
 
 type
-  TAYFrame = array[0..15] of Byte;
-
+  // TAYFrame = array[0..15] of Byte;
+  TAYFrame = array[0..27] of Byte; // 28 регистров: 14 для Chip1 + 14 для Chip2 (TurboSound)
   TYMEffect = record
     Kind, Volume, Drum: Integer;
     Phase, Frequency, DrumPosition, DrumFrequency: Double;
@@ -23,6 +23,8 @@ type
     Info: TTuneInfo;
     Frames: TArray<TAYFrame>;
     Chip: TYM2149F;
+    Chip2: TYM2149F; //  Добавляем второй чип для TurboSound
+    IsTurbo: Boolean; //  Флаг, что файл 6-канальный
     Drums: TArray<TBytes>;
     Effects: array[0..2] of TYMEffect;
     YMVersion: Integer;
@@ -30,6 +32,7 @@ type
     BuzzerPhase, BuzzerFrequency: Double;
     BuzzerShape: Byte;
     Clock, Rate, Pan, Frame: Integer;
+    LoopFrame: Integer; // кадр зацикливания из заголовка FYM (0 = с начала)
     Position, Total: Int64;
     procedure ApplyFrame;
     procedure StartEffect(Code, Prediv, Timer: Integer);
@@ -40,6 +43,7 @@ type
     procedure ParseYM(Data: TBytes);
     procedure ParseVTX(const Data: TBytes);
     procedure ParseAYC(const Data: TBytes);
+    procedure ParseFYM(const Data: TBytes);
     procedure LoadFrames(const Data: TBytes; Offset, Count, Registers: Integer; Interleaved: Boolean);
     constructor Create(const Data: TBytes; const Name: string);
     destructor Destroy; override;
@@ -1502,6 +1506,25 @@ begin
   Inc(P);
 end;
 
+// Дешёвая проверка «это AYC, а не zlib»: валидная таблица 14 банков AYC
+// (sizeHi в {1,4} и корректные смещения). Любой AYC, который примет ParseAYC,
+// пройдёт эту проверку; zlib-поток — практически никогда (14 байтов подряд
+// из {1,4} плюс ограничения на смещения).
+function LooksLikeAYC(const Data: TBytes): Boolean;
+var K, P: Integer;
+begin
+  Result := False;
+  if Length(Data) < 50 then Exit;
+  if LE16(Data, 0) = 0 then Exit;
+  for K := 0 to 13 do
+  begin
+    if not (Data[2 + K * 3] in [1, 4]) then Exit;
+    P := Integer(LE16(Data, 3 + K * 3)) + 4 + K * 3;
+    if (P < 50) or (P >= Length(Data)) then Exit;
+  end;
+  Result := True;
+end;
+
 procedure TAYDump.LoadFrames(const Data: TBytes; Offset, Count, Registers: Integer; Interleaved: Boolean);
 var I, R: Integer;
 begin
@@ -1864,6 +1887,114 @@ begin
   end;
 end;
 
+
+procedure TAYDump.ParseFYM(const Data: TBytes);
+var
+  InStream, OutStream: TMemoryStream;
+  DecompStream: TDecompressionStream;
+  RawData: TBytes;
+  Pos, I, R: Integer;
+  RegDataOffset, FrameCount, LoopPos, ChipClock, FrameRate: UInt32;
+  SecondOffset: UInt32;
+  ExpectedSize: Int64;
+begin
+  // Распаковка zlib
+  InStream := TMemoryStream.Create;
+  try
+    InStream.WriteBuffer(Data[0], Length(Data));
+    InStream.Position := 0;
+
+    OutStream := TMemoryStream.Create;
+    try
+      DecompStream := TDecompressionStream.Create(InStream, False);
+      try
+        OutStream.CopyFrom(DecompStream, 0);
+      finally
+        DecompStream.Free;
+      end;
+
+      SetLength(RawData, OutStream.Size);
+      if OutStream.Size > 0 then
+      begin
+        OutStream.Position := 0;
+        OutStream.ReadBuffer(RawData[0], OutStream.Size);
+      end;
+    finally
+      OutStream.Free;
+    end;
+  finally
+    InStream.Free;
+  end;
+
+  if Length(RawData) < 20 then
+    raise EArgumentException.Create('Invalid FYM file: header too small');
+
+  // Чтение заголовка (Little-Endian, строго по fym.js)
+  RegDataOffset := UInt32(RawData[0]) or (UInt32(RawData[1]) shl 8) or (UInt32(RawData[2]) shl 16) or (UInt32(RawData[3]) shl 24);
+  FrameCount    := UInt32(RawData[4]) or (UInt32(RawData[5]) shl 8) or (UInt32(RawData[6]) shl 16) or (UInt32(RawData[7]) shl 24);
+  LoopPos       := UInt32(RawData[8]) or (UInt32(RawData[9]) shl 8) or (UInt32(RawData[10]) shl 16) or (UInt32(RawData[11]) shl 24);
+  ChipClock     := UInt32(RawData[12]) or (UInt32(RawData[13]) shl 8) or (UInt32(RawData[14]) shl 16) or (UInt32(RawData[15]) shl 24);
+  FrameRate     := UInt32(RawData[16]) or (UInt32(RawData[17]) shl 8) or (UInt32(RawData[18]) shl 16) or (UInt32(RawData[19]) shl 24);
+
+  if ChipClock = 0 then ChipClock := 1773400;
+  if FrameRate = 0 then FrameRate := 50;
+
+  // Кадр зацикливания: в fym.js при конце трека frame = loopFrame.
+  // Некорректное значение отбрасываем (цикл с начала).
+  if LoopPos >= FrameCount then LoopPos := 0;
+  LoopFrame := Integer(LoopPos);
+
+  if (FrameCount = 0) or (FrameCount > 90000) then
+    raise EArgumentException.Create('Invalid FYM header values: FrameCount out of range');
+  if (ChipClock < 100000) or (ChipClock > 8000000) then
+    raise EArgumentException.Create('Invalid AY/YM clock in FYM header');
+
+  //  Чтение метаданных
+  Pos := 20;
+  Info.Title := CString(RawData, Pos);
+  Info.Artist := CString(RawData, Pos);
+
+  // Настройка параметров
+  Clock := Integer(ChipClock);
+  Rate := Integer(FrameRate);
+  Pan := 1;
+  AYModel := True;
+  YMVersion := 0;
+  Info.FormatName := 'FYM';
+
+  // ПРОВЕРКА TURBOSOUND: реальный turbo-FYM — это ДВА склеенных дампа,
+  // между ними байт-в-байт копия заголовка (проверено на autumn.fym,
+  // turbo.fym, gostiits.fym с ym.mmcm.ru):
+  //   [заголовок offset][14*fc chip1][копия заголовка offset][14*fc chip2]
+  // Требуем, чтобы второй дамп помещался целиком.
+  ExpectedSize := Int64(RegDataOffset) + (Int64(FrameCount) * 14);
+  IsTurbo := Int64(Length(RawData)) >=
+             ExpectedSize + Int64(RegDataOffset) + (Int64(FrameCount) * 14);
+
+  // Chip 1: 14 планарных банков, начиная с RegDataOffset
+  LoadFrames(RawData, Integer(RegDataOffset), Integer(FrameCount), 14, True);
+
+  // Chip 2: банки лежат ПОСЛЕ второго заголовка (в оригинальном fym.js
+  // turboOffset = offset + 14*fc, и offset прибавляется ещё раз — верно).
+  // Offset второго дампа берём из его собственного заголовка; в известных
+  // файлах он равен первому.
+  if IsTurbo then
+  begin
+    Pos := Integer(ExpectedSize);
+    SecondOffset := UInt32(RawData[Pos]) or (UInt32(RawData[Pos + 1]) shl 8) or
+                    (UInt32(RawData[Pos + 2]) shl 16) or (UInt32(RawData[Pos + 3]) shl 24);
+    if (SecondOffset < 20) or (SecondOffset > UInt32(Length(RawData))) then
+      SecondOffset := RegDataOffset;
+    Inc(Pos, Integer(SecondOffset));
+    RequireBytes(RawData, Pos, Integer(FrameCount) * 14);
+    for I := 0 to Integer(FrameCount) - 1 do
+      for R := 0 to 13 do
+        Frames[I][14 + R] := RawData[Pos + R * Integer(FrameCount) + I];
+  end;
+end;
+
+
+
 constructor TAYDump.Create(const Data: TBytes; const Name: string);
 begin
   inherited Create;
@@ -1872,6 +2003,14 @@ begin
   Pan := 1;
   AYModel := Name <> 'YM';
   Info.FormatName := Name;
+  IsTurbo := False;
+  LoopFrame := 0;
+  Chip2 := nil;
+
+  // Расширение имеет приоритет: известные форматы парсятся по Name.
+  // Сигнатура zlib используется только для .fym и как запасной вариант для
+  // .ayc: AYC с 376/40056/55928 кадрами тоже начинается с 78 01/9C/DA,
+  // поэтому перед «перехватом» в FYM проверяем таблицу банков AYC.
   if Name = 'DebugAY' then
     ParseDebugAY(Data)
   else if Name = 'PSG' then
@@ -1880,24 +2019,47 @@ begin
     ParseYM(Data)
   else if Name = 'VTX' then
     ParseVTX(Data)
+  else if (Name = 'FYM') or
+          ((Length(Data) >= 2) and (Data[0] = $78) and
+           (Data[1] in [$9C, $DA, $01]) and not LooksLikeAYC(Data)) then
+  begin
+    Info.FormatName := 'FYM';
+    ParseFYM(Data);
+  end
   else
     ParseAYC(Data);
+
   if (Length(Frames) = 0) or (Clock < 100000) or (Clock > 8000000) or (Rate < 1) or (Rate > 1000) then
     raise EArgumentException.Create('Invalid AY dump clock/rate');
+
   Total := Int64(Length(Frames)) * 44100 div Rate;
   Info.Channels := 2;
   Info.SampleRate := 44100;
   Info.TrackCount := 1;
   Info.TrackDurations := [Total / 44100.0];
   Info.Details := Format('AY/YM register dump, %d Hz, %d frames/s', [Clock, Rate]);
+
+
+  //  СОЗДАНИЕ ПЕРВОГО ЧИПА
   Chip := TYM2149F.Create(Clock);
   Chip.AYModel := AYModel;
+
+  //СОЗДАНИЕ ВТОРОГО ЧИПА (если TurboSound)
+  if IsTurbo then
+  begin
+    Chip2 := TYM2149F.Create(Clock);
+    Chip2.AYModel := AYModel;
+    Info.Details := Format('AY/YM register dump 2x YM2149F, %d Hz, %d frames/s', [Clock, Rate]);
+  end;
+
   SelectTrack(0);
 end;
+
 
 destructor TAYDump.Destroy;
 begin
   Chip.Free;
+  Chip2.Free;
   inherited;
 end;
 
@@ -1909,11 +2071,18 @@ end;
 procedure TAYDump.SelectTrack(Index: Integer);
 const
   Orders: array[1..6, 0..2] of Integer = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0));
-  var C: Integer;
+var C: Integer;
 begin
   if Index <> 0 then
     raise EArgumentOutOfRangeException.Create('AY dump track');
+
+  //  СБРОС ПЕРВОГО
   Chip.Reset;
+
+  // СБРОС ВТОРОГО
+  if Assigned(Chip2) then
+    Chip2.Reset;
+
   Position := 0;
   Frame := -1;
   BuzzerActive := False;
@@ -1921,6 +2090,7 @@ begin
   Chip.OnNativeTick := nil;
   for C := 0 to 2 do
     Effects[C] := Default(TYMEffect);
+
   if Pan = 0 then
     for C := 0 to 2 do
       Chip.SetPan(C, 1, 1)
@@ -1929,6 +2099,20 @@ begin
     Chip.SetPan(Orders[Pan, 0], 1, 0);
     Chip.SetPan(Orders[Pan, 1], 0.7, 0.7);
     Chip.SetPan(Orders[Pan, 2], 0, 1);
+  end;
+
+  // Панорама для второго чипа (зеркальная или такая же)
+  if Assigned(Chip2) then
+  begin
+    if Pan = 0 then
+      for C := 0 to 2 do
+        Chip2.SetPan(C, 1, 1)
+    else
+    begin
+      Chip2.SetPan(Orders[Pan, 0], 0, 1);
+      Chip2.SetPan(Orders[Pan, 1], 0.7, 0.7);
+      Chip2.SetPan(Orders[Pan, 2], 1, 0);
+    end;
   end;
 end;
 
@@ -1978,13 +2162,16 @@ end;
 
 procedure TAYDump.ApplyFrame;
 var C, R: Integer;
-    TickNeeded: Boolean;
+TickNeeded: Boolean;
 begin
-  for  C := 0 to 2 do
+  for C := 0 to 2 do
     Effects[C].Kind := 0;
   BuzzerActive := False;
-  for  R := 0 to 10 do
+
+  // 1 : регистры 0..13
+  for R := 0 to 10 do
     Chip.WriteRegister(R, Frames[Frame][R]);
+
   if YMVersion = 2 then
   begin
     if Frames[Frame][13] <> $FF then
@@ -2005,6 +2192,7 @@ begin
     Chip.WriteRegister(12, Frames[Frame][12]);
     if Frames[Frame][13] <> $FF then
       Chip.WriteRegister(13, Frames[Frame][13]);
+
     if YMVersion = 5 then
     begin
       StartEffect(Frames[Frame][1] and $30, Frames[Frame][6], Frames[Frame][14]);
@@ -2016,12 +2204,25 @@ begin
       StartEffect(Frames[Frame][3], Frames[Frame][8], Frames[Frame][15]);
     end;
   end;
+
+  // 2 (TurboSound): регистры 14..27
+  if IsTurbo and Assigned(Chip2) then
+  begin
+    for R := 0 to 10 do
+      Chip2.WriteRegister(R, Frames[Frame][14 + R]);
+    Chip2.WriteRegister(11, Frames[Frame][14 + 11]);
+    Chip2.WriteRegister(12, Frames[Frame][14 + 12]);
+    if Frames[Frame][14 + 13] <> $FF then
+      Chip2.WriteRegister(13, Frames[Frame][14 + 13]);
+  end;
+
   TickNeeded := BuzzerActive;
-  for  C := 0 to 2 do
+  for C := 0 to 2 do
   begin
     Chip.SetDACOverride(C, -1);
     TickNeeded := TickNeeded or (Effects[C].Kind <> 0) or Effects[C].DrumActive or (Effects[C].Frequency <> 0);
   end;
+
   if TickNeeded then
     Chip.OnNativeTick := EffectsTick
   else
@@ -2033,7 +2234,7 @@ const
   SineVolume: array[0..7] of Integer = (0, 2, 7, 13, 15, 13, 7, 2);
 var Volume, C, D, Index: Integer;
 begin
-  for  C := 0 to 2 do
+  for C := 0 to 2 do
   begin
     Chip.SetDACOverride(C, -1);
     if Effects[C].Kind <> 0 then
@@ -2050,8 +2251,8 @@ begin
     end
     else if Effects[C].DrumActive then
     begin
-       Index := Integer(Trunc(Effects[C].DrumPosition));
-       D := Effects[C].Drum;
+      Index := Integer(Trunc(Effects[C].DrumPosition));
+      D := Effects[C].Drum;
       if Index < Length(Drums[D]) then
       begin
         Chip.SetDACOverride(C, Drums[D][Index] / 255.0);
@@ -2066,6 +2267,7 @@ begin
     Effects[C].Phase := Effects[C].Phase + Effects[C].Frequency / NativeRate;
     Effects[C].Phase := Effects[C].Phase - 2 * Trunc(Effects[C].Phase / 2);
   end;
+
   if BuzzerActive then
   begin
     BuzzerPhase := BuzzerPhase + BuzzerFrequency / NativeRate;
@@ -2080,92 +2282,126 @@ end;
 function TAYDump.Render(var Samples: array of SmallInt; Count: Integer): Integer;
 var
   Current: Integer;
+  S2, S3: SmallInt;  //  временные буферы для Chip2
+  // Суммирование двух чипов с насыщением вместо (a+b) div 2:
+  // нет потери 6 дБ и нет округления к нулю на отрицательных значениях.
+  function MixAdd(A, B: SmallInt): SmallInt;
+  var S: Integer;
+  begin
+    S := A + B;
+    if S > High(SmallInt) then S := High(SmallInt)
+    else if S < Low(SmallInt) then S := Low(SmallInt);
+    Result := SmallInt(S);
+  end;
 begin
   ValidateRender(Length(Samples), Count, 2);
   Result := 0;
   while Result < Count do
   begin
-    // === ДОБАВЛЕНО: Бесшовный переход на начало трека ===
     if Position >= Total then
     begin
-      Position := 0;
-      Frame := -1; // Сброс кадра заставит ApplyFrame корректно инициализировать 0-й кадр
+      // Зацикливание на loopFrame из заголовка FYM (как в fym.js),
+      // а не на начало файла — интро играет только один раз.
+      Position := Int64(LoopFrame) * 44100 div Rate;
+      Frame := -1;
     end;
-
     Current := Integer(Position * Rate div 44100);
     if Current <> Frame then
     begin
       Frame := Current;
       ApplyFrame;
     end;
+
+    //СЭМПЛИРОВАНИЕ ПЕРВОГО ЧИПА
     Chip.Sample(Samples[Result * 2], Samples[Result * 2 + 1]);
+
+    // СЭМПЛИРОВАНИЕ ВТОРОГО ЧИПА И СУММИРОВАНИЕ (с насыщением)
+    if IsTurbo and Assigned(Chip2) then
+    begin
+      Chip2.Sample(S2, S3);
+      Samples[Result * 2]     := MixAdd(Samples[Result * 2], S2);
+      Samples[Result * 2 + 1] := MixAdd(Samples[Result * 2 + 1], S3);
+    end;
+
     Inc(Position);
     Inc(Result);
   end;
 end;
 
 function TAYDump.SeekTo(Seconds: Double): Double;
+const
+  // Максимальная «докрутка» точного seek: если последняя запись огибающей
+  // была не раньше чем CatchUpSec секунд назад — рендерим только этот хвост
+  // (дёшево); иначе прыгаем мгновенно с приблизительной фазой огибающей.
+  CatchUpSec = 2;
 var
-  Target, Done: Int64;
-  Current: Integer;
-  C: Integer;
+  TargetPos: Int64;
+  TargetFrame, W, W2, C, Chunk: Integer;
+  Buf: array[0..4095] of SmallInt;
 begin
-  Result := DefaultSeekTo(Self, Seconds);
- { ValidateSeekSeconds(Seconds);
+  TargetPos := Round(Seconds * 44100);
+  if TargetPos < 0 then TargetPos := 0;
+  if TargetPos >= Total then TargetPos := Total - 1;
+  TargetFrame := Integer(TargetPos * Rate div 44100);
 
-  // Полный сброс — как в SelectTrack.
+  // Полный сброс состояния (панораму не трогаем — она задана в SelectTrack)
   Chip.Reset;
-  Position := 0;
-  Frame := -1;
+  if Assigned(Chip2) then
+    Chip2.Reset;
   BuzzerActive := False;
   BuzzerPhase := 0;
-  Chip.OnNativeTick := nil;
   for C := 0 to 2 do
     Effects[C] := Default(TYMEffect);
 
-  Target := Round(Seconds * 44100);
-  if Target > Total then
-    Target := Total;
-  Done := 0;
-  while Done < Target do
+  // Регистры 0..12 перезаписываются в ApplyFrame каждый кадр, поэтому
+  // единственное «длинное» состояние — огибающая (reg13=$FF = «нет записи»).
+  // Ищем последнюю запись огибающей не позже целевого кадра (оба чипа).
+  W := TargetFrame;
+  while (W > 0) and (Frames[W][13] = $FF) do Dec(W);
+  W2 := W;
+  if IsTurbo and Assigned(Chip2) then
   begin
-    Current := Integer(Done * Rate div 44100);
-    if Current <> Frame then
-    begin
-      Frame := Current;
-      ApplyFrame;
-    end;
-    Chip.SkipSample;
-    Inc(Done);
+    W2 := TargetFrame;
+    while (W2 > 0) and (Frames[W2][27] = $FF) do Dec(W2);
+    if W2 < W then W := W2;
   end;
 
-  // синхронизировать Position с фактически прокрученным.
-  // Иначе следующий Render сбросит Frame на 0 и «вернёт на начало».
-  Position := Done;
-
-  Result := Done / 44100.0;  }
-end;
-
-{
-function TAYDump.Render(var Samples: array of SmallInt; Count: Integer): Integer;
-var Current: Integer;
-begin
-  ValidateRender(Length(Samples), Count, 2);
-  Result := 0;
-  while (Result < Count) and (Position < Total) do
+  if TargetFrame - W <= CatchUpSec * Rate then
   begin
-    Current := Integer(Position * Rate div 44100);
-    if Current <> Frame then
+    // Точный seek: рендерим от последней записи огибающей до цели —
+    // максимум CatchUpSec секунд аудио вместо всего трека от начала.
+    Position := Int64(W) * 44100 div Rate;
+    Frame := -1;
+    while Position < TargetPos do
     begin
-      Frame := Current;
-      ApplyFrame;
+      Chunk := Length(Buf) div 2;
+      if TargetPos - Position < Chunk then
+        Chunk := Integer(TargetPos - Position);
+      Render(Buf, Chunk);
     end;
-    Chip.Sample(Samples[Result * 2], Samples[Result * 2 + 1]);
-    Inc(Position);
-    Inc(Result);
+  end
+  else
+  begin
+    // Мгновенный прыжок: ApplyFrame восстановит все регистры;
+    // огибающую запускаем последней записанной формой (фаза приблизительная,
+    // выровняется при следующей записи reg13).
+    Position := TargetPos;
+    Frame := TargetFrame;
+    ApplyFrame;
+    if (Frames[TargetFrame][13] = $FF) and (Frames[W][13] <> $FF) then
+      if YMVersion = 2 then
+        Chip.WriteRegister(13, 10) // YM2: ApplyFrame всегда пишет форму 10
+      else
+        Chip.WriteRegister(13, Frames[W][13]);
+    if IsTurbo and Assigned(Chip2) and
+       (Frames[TargetFrame][27] = $FF) and (Frames[W2][27] <> $FF) then
+      Chip2.WriteRegister(13, Frames[W2][27]);
   end;
+
+  Result := Position / 44100.0;
 end;
-}
+
+
 function PSG(const Data: TBytes): ITuneDecoder;
 begin
   Result := TAYDump.Create(Data, 'PSG');
@@ -2174,6 +2410,11 @@ end;
 function YM(const Data: TBytes): ITuneDecoder;
 begin
   Result := TAYDump.Create(Data, 'YM');
+end;
+
+function FYM(const Data: TBytes): ITuneDecoder;
+begin
+  Result := TAYDump.Create(Data, 'FYM');
 end;
 
 function VTX(const Data: TBytes): ITuneDecoder;
@@ -2197,6 +2438,7 @@ initialization
   TTuneDecoders.RegisterFormat('.ym', 'ST Sound YM', YM);
   TTuneDecoders.RegisterFormat('.vtx', 'VTX AY/YM', VTX);
   TTuneDecoders.RegisterFormat('.ayc', 'CPC AYC', AYC);
+  TTuneDecoders.RegisterFormat('.fym', 'Zlib compressed AY register dump (FYM)', FYM);
 
 end.
 
